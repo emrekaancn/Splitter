@@ -5,8 +5,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
+import { PASSWORD_RULE_TEXT, validatePassword } from '../utils/validation';
 import { theme } from '../theme.js';
-import { AUTH_API_URL, EXPENSES_API_URL, SPLIT_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 
 const emptyIbans = ['', '', ''];
 const defaultNotificationPreferences = {
@@ -49,7 +50,7 @@ const BadgeIcon = ({ badge, size = 18 }) => {
 
 export default function AccountScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const { user, token, logout } = useAuth();
+  const { user, logout } = useAuth();
   const [ibans, setIbans] = useState(emptyIbans);
   const [savedState, setSavedState] = useState('idle');
   const [copiedIndex, setCopiedIndex] = useState(null);
@@ -161,10 +162,7 @@ export default function AccountScreen({ navigation }) {
 
       try {
         setStatsLoading(true);
-        const response = await fetch(`${EXPENSES_API_URL}/user/${user.id}/stats`);
-        if (!response.ok) throw new Error('İstatistikler yüklenemedi');
-
-        const data = await response.json();
+        const data = await apiFetch(`/api/expenses/user/${user.id}/stats`);
         if (isMounted) setProfileStats(data);
       } catch (error) {
         console.log('Profile stats load error:', error);
@@ -194,10 +192,7 @@ export default function AccountScreen({ navigation }) {
 
       try {
         setBadgesLoading(true);
-        const response = await fetch(`${SPLIT_API_URL}/users/${userId}/badges`);
-        if (!response.ok) throw new Error('Rozetler yüklenemedi');
-
-        const data = await response.json();
+        const data = await apiFetch(`/api/Split/users/${userId}/badges`);
         if (isMounted) setProfileBadges(Array.isArray(data?.badges) ? data.badges : []);
       } catch (error) {
         console.log('Profile badges load error:', error);
@@ -337,8 +332,9 @@ export default function AccountScreen({ navigation }) {
       return;
     }
 
-    if (normalizedNewPassword.length < 6) {
-      Alert.alert('Kısa şifre', 'Yeni şifre en az 6 karakter olmalı.');
+    const passwordError = validatePassword(normalizedNewPassword);
+    if (passwordError) {
+      Alert.alert('Geçersiz şifre', passwordError);
       return;
     }
 
@@ -350,24 +346,14 @@ export default function AccountScreen({ navigation }) {
     setPasswordSaving(true);
 
     try {
-      const response = await fetch(`${AUTH_API_URL}/change-password`, {
+      await apiFetch('/api/auth/change-password', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+        body: {
           currentPassword: normalizedCurrentPassword,
           newPassword: normalizedNewPassword,
-        }),
+        },
+        errorMessage: 'Şifre değiştirilemedi',
       });
-
-      const contentType = response.headers.get('content-type') ?? '';
-      const data = contentType.includes('application/json') ? await response.json() : null;
-
-      if (!response.ok) {
-        throw new Error(data?.message || 'Şifre değiştirilemedi');
-      }
 
       closePasswordModal(true);
       Alert.alert('Başarılı', 'Şifren güncellendi.');
@@ -765,7 +751,7 @@ export default function AccountScreen({ navigation }) {
               <TextInput
                 value={newPassword}
                 onChangeText={setNewPassword}
-                placeholder="En az 6 karakter"
+                placeholder={PASSWORD_RULE_TEXT}
                 placeholderTextColor={theme.textDim}
                 secureTextEntry
                 style={styles.passwordInput}

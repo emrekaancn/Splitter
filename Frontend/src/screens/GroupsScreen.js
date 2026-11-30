@@ -8,9 +8,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { API_BASE_URL, SPLIT_API_URL } from '../api/config';
+import { apiFetch, resolveApiUrl } from '../api/client';
 
-const API = SPLIT_API_URL;
 const GROUP_COLORS = ['#00c17c', '#35f8a8', '#00a86b', '#ffb347', '#ff5c87', '#5cc8ff'];
 const GROUP_ICON_PREFIX = 'group-icon:';
 const GROUP_ICON_OPTIONS = [
@@ -127,7 +126,7 @@ const GroupTypeIcon = ({ option, size, color }) => {
 const getGroupPhotoUri = (group) => {
   const photoUrl = group?.photoUrl || group?.PhotoUrl;
   if (!photoUrl) return null;
-  return photoUrl.startsWith('http') ? photoUrl : `${API_BASE_URL}${photoUrl}`;
+  return resolveApiUrl(photoUrl);
 };
 
 const getGroupIconOption = (group) => {
@@ -200,11 +199,10 @@ export default function GroupsScreen({ navigation }) {
     }
 
     try {
-      const res = await fetch(`${API}/users/${userId}/groups`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/users/${userId}/groups`);
       setGroups(Array.isArray(data) ? data : []);
     } catch (e) {
-      Alert.alert('Hata', 'Gruplar yüklenemedi');
+      Alert.alert('Hata', e.message || 'Gruplar yüklenemedi');
     } finally {
       setRefreshing(false);
     }
@@ -246,28 +244,21 @@ export default function GroupsScreen({ navigation }) {
 
     setCreating(true);
     try {
-      const response = await fetch(`${API}/groups`, {
+      await apiFetch('/api/Split/groups', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           name,
           description: `${GROUP_ICON_PREFIX}${selectedGroupIconKey}`,
-          createdById: userId,
           deadlineAt,
-        }),
+        },
+        errorMessage: 'Grup oluşturulamadı',
       });
-
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Grup oluşturulamadı');
-        Alert.alert('Hata', message);
-        return;
-      }
 
       setNewGroupName('');
       setDeadlineEnabled(false);
       fetchGroups();
     } catch (e) {
-      Alert.alert('Hata', 'Grup oluşturulamadı');
+      Alert.alert('Hata', e.message || 'Grup oluşturulamadı');
     } finally {
       setCreating(false);
     }
@@ -287,19 +278,17 @@ export default function GroupsScreen({ navigation }) {
 
     setDeletingGroupId(groupToDelete.id);
     try {
-      const response = await fetch(`${API}/groups/${groupToDelete.id}`, { method: 'DELETE' });
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Grup silinemedi');
-        Alert.alert('Hata', message);
-        return;
-      }
+      await apiFetch(`/api/Split/groups/${groupToDelete.id}`, {
+        method: 'DELETE',
+        errorMessage: 'Grup silinemedi',
+      });
 
       setGroups(current => current.filter(group => (group.id ?? group.Id) !== groupToDelete.id));
       setGroupToDelete(null);
       fetchGroups();
     } catch (e) {
       console.log('Delete group error:', e);
-      Alert.alert('Hata', 'Grup silinemedi');
+      Alert.alert('Hata', e.message || 'Grup silinemedi');
     } finally {
       setDeletingGroupId(null);
     }
@@ -914,18 +903,6 @@ export default function GroupsScreen({ navigation }) {
       </Modal>
     </View>
   );
-}
-
-async function readResponseMessage(response, fallback) {
-  const contentType = response.headers.get('content-type') ?? '';
-
-  if (contentType.includes('application/json')) {
-    const data = await response.json();
-    return data.error || data.message || fallback;
-  }
-
-  const text = await response.text();
-  return text || fallback;
 }
 
 const styles = StyleSheet.create({

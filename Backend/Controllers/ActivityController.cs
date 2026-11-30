@@ -5,9 +5,8 @@ using Split.Models;
 
 namespace Split.Controllers;
 
-[ApiController]
 [Route("api/activity")]
-public class ActivityController : ControllerBase
+public class ActivityController : ApiControllerBase
 {
     private readonly AppDbContext _context;
 
@@ -19,88 +18,83 @@ public class ActivityController : ControllerBase
     [HttpGet("user/{userId}")]
     public async Task<IActionResult> GetUserActivity(int userId, [FromQuery] string view = "day")
     {
-        try
+        if (!IsCurrentUser(userId)) return NotYourAccount();
+
+        var activityData = new List<object>();
+        var now = DateTime.UtcNow;
+
+        if (view == "day")
         {
-            var activityData = new List<object>();
-            var now = DateTime.UtcNow;
-
-            if (view == "day")
+            for (int i = 6; i >= 0; i--)
             {
-                for (int i = 6; i >= 0; i--)
+                var date = now.Date.AddDays(-i);
+                var nextDate = date.AddDays(1);
+
+                var expenses = await CalculateUserExpenseShare(userId, date, nextDate);
+
+                var income = await _context.Payments
+                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
+                           p.PaidAt.Value >= date && p.PaidAt.Value < nextDate)
+                    .SumAsync(p => p.Amount);
+
+                activityData.Add(new
                 {
-                    var date = now.Date.AddDays(-i);
-                    var nextDate = date.AddDays(1);
-
-                    var expenses = await CalculateUserExpenseShare(userId, date, nextDate);
-
-                    var income = await _context.Payments
-                        .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                               p.PaidAt.Value >= date && p.PaidAt.Value < nextDate)
-                        .SumAsync(p => p.Amount);
-
-                    activityData.Add(new
-                    {
-                        date = date.ToString("yyyy-MM-dd"),
-                        income,
-                        expenses,
-                        label = date.ToString("ddd d", new System.Globalization.CultureInfo("tr-TR"))
-                    });
-                }
+                    date = date.ToString("yyyy-MM-dd"),
+                    income,
+                    expenses,
+                    label = date.ToString("ddd d", new System.Globalization.CultureInfo("tr-TR"))
+                });
             }
-            else if (view == "week")
-            {
-                for (int i = 3; i >= 0; i--)
-                {
-                    var weekStart = now.Date.AddDays(-(int)(now.DayOfWeek - 1) - (i * 7));
-                    var weekEnd = weekStart.AddDays(7);
-
-                    var expenses = await CalculateUserExpenseShare(userId, weekStart, weekEnd);
-
-                    var income = await _context.Payments
-                        .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                               p.PaidAt.Value >= weekStart && p.PaidAt.Value < weekEnd)
-                        .SumAsync(p => p.Amount);
-
-                    activityData.Add(new
-                    {
-                        date = weekStart.ToString("yyyy-MM-dd"),
-                        income,
-                        expenses,
-                        label = $"Hafta {4 - i}"
-                    });
-                }
-            }
-            else
-            {
-                for (int i = 5; i >= 0; i--)
-                {
-                    var month = now.Date.AddMonths(-i);
-                    var monthStart = new DateTime(month.Year, month.Month, 1);
-                    var monthEnd = monthStart.AddMonths(1);
-
-                    var expenses = await CalculateUserExpenseShare(userId, monthStart, monthEnd);
-
-                    var income = await _context.Payments
-                        .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                               p.PaidAt.Value >= monthStart && p.PaidAt.Value < monthEnd)
-                        .SumAsync(p => p.Amount);
-
-                    activityData.Add(new
-                    {
-                        date = monthStart.ToString("yyyy-MM-dd"),
-                        income,
-                        expenses,
-                        label = monthStart.ToString("MMM", new System.Globalization.CultureInfo("tr-TR"))
-                    });
-                }
-            }
-
-            return Ok(activityData);
         }
-        catch (Exception ex)
+        else if (view == "week")
         {
-            return StatusCode(500, new { error = "Aktivite verileri getirilirken hata oluştu", details = ex.Message });
+            for (int i = 3; i >= 0; i--)
+            {
+                var weekStart = now.Date.AddDays(-(int)(now.DayOfWeek - 1) - (i * 7));
+                var weekEnd = weekStart.AddDays(7);
+
+                var expenses = await CalculateUserExpenseShare(userId, weekStart, weekEnd);
+
+                var income = await _context.Payments
+                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
+                           p.PaidAt.Value >= weekStart && p.PaidAt.Value < weekEnd)
+                    .SumAsync(p => p.Amount);
+
+                activityData.Add(new
+                {
+                    date = weekStart.ToString("yyyy-MM-dd"),
+                    income,
+                    expenses,
+                    label = $"Hafta {4 - i}"
+                });
+            }
         }
+        else
+        {
+            for (int i = 5; i >= 0; i--)
+            {
+                var month = now.Date.AddMonths(-i);
+                var monthStart = new DateTime(month.Year, month.Month, 1);
+                var monthEnd = monthStart.AddMonths(1);
+
+                var expenses = await CalculateUserExpenseShare(userId, monthStart, monthEnd);
+
+                var income = await _context.Payments
+                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
+                           p.PaidAt.Value >= monthStart && p.PaidAt.Value < monthEnd)
+                    .SumAsync(p => p.Amount);
+
+                activityData.Add(new
+                {
+                    date = monthStart.ToString("yyyy-MM-dd"),
+                    income,
+                    expenses,
+                    label = monthStart.ToString("MMM", new System.Globalization.CultureInfo("tr-TR"))
+                });
+            }
+        }
+
+        return Ok(activityData);
     }
 
     private async Task<decimal> CalculateUserExpenseShare(int userId, DateTime start, DateTime end)
@@ -136,58 +130,5 @@ public class ActivityController : ControllerBase
             var memberCount = memberCounts.GetValueOrDefault(expense.GroupId, 1);
             return memberCount > 0 ? expense.Amount / memberCount : expense.Amount;
         }), 2);
-    }
-
-    [HttpGet("mock/{userId}")]
-    public IActionResult GetMockUserActivity(int userId, [FromQuery] string view = "day")
-    {
-        var mockData = new List<object>();
-        var now = DateTime.UtcNow;
-        var rng = new Random();
-
-        if (view == "day")
-        {
-            for (int i = 6; i >= 0; i--)
-            {
-                var date = now.Date.AddDays(-i);
-                mockData.Add(new
-                {
-                    date = date.ToString("yyyy-MM-dd"),
-                    income = Math.Round(rng.NextDouble() * 500 + 100, 2),
-                    expenses = Math.Round(rng.NextDouble() * 400 + 50, 2),
-                    label = date.ToString("ddd d", new System.Globalization.CultureInfo("tr-TR"))
-                });
-            }
-        }
-        else if (view == "week")
-        {
-            for (int i = 3; i >= 0; i--)
-            {
-                var weekStart = now.Date.AddDays(-(int)(now.DayOfWeek - 1) - (i * 7));
-                mockData.Add(new
-                {
-                    date = weekStart.ToString("yyyy-MM-dd"),
-                    income = Math.Round(rng.NextDouble() * 2000 + 500, 2),
-                    expenses = Math.Round(rng.NextDouble() * 1500 + 300, 2),
-                    label = $"Hafta {4 - i}"
-                });
-            }
-        }
-        else
-        {
-            for (int i = 5; i >= 0; i--)
-            {
-                var month = now.Date.AddMonths(-i);
-                mockData.Add(new
-                {
-                    date = month.ToString("yyyy-MM-01"),
-                    income = Math.Round(rng.NextDouble() * 8000 + 2000, 2),
-                    expenses = Math.Round(rng.NextDouble() * 6000 + 1000, 2),
-                    label = month.ToString("MMM", new System.Globalization.CultureInfo("tr-TR"))
-                });
-            }
-        }
-
-        return Ok(mockData);
     }
 }

@@ -1,18 +1,13 @@
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using Microsoft.AspNetCore.Mvc;
 using Split.Data;
 using Split.Models;
+using Split.Security;
 
 namespace Split.Controllers;
 
-[ApiController]
 [Route("api/[controller]")]
-public class AuthController : ControllerBase
+public class AuthController : ApiControllerBase
 {
     private static readonly HashSet<string> AllowedAvatarKeys = new(StringComparer.Ordinal)
     {
@@ -22,72 +17,104 @@ public class AuthController : ControllerBase
     };
 
     private readonly AppDbContext _context;
-    private readonly IConfiguration _config;
+    private readonly TokenService _tokenService;
 
-    public AuthController(AppDbContext context, IConfiguration config)
+    public AuthController(AppDbContext context, TokenService tokenService)
     {
         _context = context;
-        _config = config;
+        _tokenService = tokenService;
     }
 
     // POST api/auth/register
+    [AllowAnonymous]
     [HttpPost("register")]
     public IActionResult Register([FromBody] RegisterRequest request)
     {
-        if (_context.Users.Any(u => u.Email == request.Email))
-            return BadRequest(new { message = "Bu email zaten kayıtlı" });
+        var name = request.Name?.Trim() ?? string.Empty;
+        var username = request.Username?.Trim() ?? string.Empty;
+        var email = EmailNormalizer.Normalize(request.Email);
 
-        if (_context.Users.Any(u => u.Username == request.Username))
-            return BadRequest(new { message = "Bu kullanıcı adı zaten kayıtlı" });
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(email))
+            return BadRequestMessage("Ad, kullanıcı adı ve e-posta zorunlu");
+
+        if (username.Length < 3)
+            return BadRequestMessage("Kullanıcı adı en az 3 karakter olmalı");
+
+        if (!EmailNormalizer.IsValid(email))
+            return BadRequestMessage("Geçerli bir e-posta adresi girin");
+
+        var passwordError = PasswordPolicy.Validate(request.Password);
+        if (passwordError != null)
+            return BadRequestMessage(passwordError);
+
+        if (_context.Users.Any(u => u.Email.ToLower() == email))
+            return BadRequestMessage("Bu e-posta zaten kayıtlı");
+
+        var lowerUsername = username.ToLower();
+        if (_context.Users.Any(u => u.Username.ToLower() == lowerUsername))
+            return BadRequestMessage("Bu kullanıcı adı zaten kayıtlı");
 
         var user = new User
         {
-            Name = request.Name,
-            Username = request.Username,
-            Email = request.Email,
+            Name = name,
+            Username = username,
+            Email = email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password)
         };
 
         _context.Users.Add(user);
         _context.SaveChanges();
 
-        return Ok(new { token = GenerateToken(user), user = UserResponse(user) });
+        return Ok(new { token = _tokenService.CreateToken(user), user = UserResponse(user) });
     }
 
     // POST api/auth/login
+    [AllowAnonymous]
     [HttpPost("login")]
     public IActionResult Login([FromBody] LoginRequest request)
     {
-        var user = _context.Users.FirstOrDefault(u => u.Email == request.Email);
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
-            return Unauthorized("Email veya şifre hatalı");
+        var email = EmailNormalizer.Normalize(request.Email);
+        if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(request.Password))
+            return BadRequestMessage("E-posta ve şifre gerekli");
 
-        return Ok(new { token = GenerateToken(user), user = UserResponse(user) });
+        // Eski kayıtlar büyük harfli e-postayla saklanmış olabilir; karşılaştırma harf duyarsız.
+        var user = _context.Users.FirstOrDefault(u => u.Email.ToLower() == email);
+        if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+            return Unauthorized(new { message = "E-posta veya şifre hatalı" });
+
+        return Ok(new { token = _tokenService.CreateToken(user), user = UserResponse(user) });
+    }
+
+    // GET api/auth/me
+    [HttpGet("me")]
+    public IActionResult Me()
+    {
+        var user = _context.Users.FirstOrDefault(u => u.Id == CurrentUserId);
+        if (user == null)
+            return Unauthorized(new { message = "Oturum geçersiz" });
+
+        return Ok(new { user = UserResponse(user) });
     }
 
     // POST api/auth/change-password
-    [Authorize]
     [HttpPost("change-password")]
     public IActionResult ChangePassword([FromBody] ChangePasswordRequest request)
     {
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdClaim, out var userId))
-            return Unauthorized(new { message = "Oturum geçersiz" });
-
         if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))
-            return BadRequest(new { message = "Mevcut şifre ve yeni şifre gerekli" });
+            return BadRequestMessage("Mevcut şifre ve yeni şifre gerekli");
 
-        if (request.NewPassword.Trim().Length < 6)
-            return BadRequest(new { message = "Yeni şifre en az 6 karakter olmalı" });
+        var passwordError = PasswordPolicy.Validate(request.NewPassword);
+        if (passwordError != null)
+            return BadRequestMessage(passwordError);
 
-        var user = _context.Users.FirstOrDefault(u => u.Id == userId);
+        var user = _context.Users.FirstOrDefault(u => u.Id == CurrentUserId);
         if (user == null)
-            return NotFound(new { message = "Kullanıcı bulunamadı" });
+            return NotFoundMessage("Kullanıcı bulunamadı");
 
         if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
-            return BadRequest(new { message = "Mevcut şifre hatalı" });
+            return BadRequestMessage("Mevcut şifre hatalı");
 
-        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword.Trim());
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
         _context.SaveChanges();
 
         return Ok(new { message = "Şifre güncellendi" });
@@ -97,22 +124,25 @@ public class AuthController : ControllerBase
     [HttpPut("user/{userId}/profile")]
     public IActionResult UpdateProfile(int userId, [FromBody] UpdateProfileRequest request)
     {
+        if (!IsCurrentUser(userId)) return NotYourAccount();
+
         var user = _context.Users.FirstOrDefault(u => u.Id == userId);
         if (user == null)
-            return NotFound(new { message = "Kullanıcı bulunamadı" });
+            return NotFoundMessage("Kullanıcı bulunamadı");
 
-        var nextUsername = request.Username.Trim();
-        var nextName = request.Name.Trim();
+        var nextUsername = request.Username?.Trim() ?? string.Empty;
+        var nextName = request.Name?.Trim() ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(nextUsername) || string.IsNullOrWhiteSpace(nextName))
-            return BadRequest(new { message = "Ad ve kullanıcı adı zorunlu" });
+            return BadRequestMessage("Ad ve kullanıcı adı zorunlu");
 
         if (nextUsername.Length < 3)
-            return BadRequest(new { message = "Kullanıcı adı en az 3 karakter olmalı" });
+            return BadRequestMessage("Kullanıcı adı en az 3 karakter olmalı");
 
-        var usernameTaken = _context.Users.Any(u => u.Id != userId && u.Username == nextUsername);
+        var lowerUsername = nextUsername.ToLower();
+        var usernameTaken = _context.Users.Any(u => u.Id != userId && u.Username.ToLower() == lowerUsername);
         if (usernameTaken)
-            return BadRequest(new { message = "Bu kullanıcı adı zaten kullanılıyor" });
+            return BadRequestMessage("Bu kullanıcı adı zaten kullanılıyor");
 
         user.Name = nextName;
         user.Username = nextUsername;
@@ -122,20 +152,17 @@ public class AuthController : ControllerBase
     }
 
     // PUT api/auth/user/{userId}/avatar
-    [Authorize]
     [HttpPut("user/{userId}/avatar")]
     public IActionResult UpdateAvatar(int userId, [FromBody] UpdateAvatarRequest request)
     {
-        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!int.TryParse(userIdClaim, out var authenticatedUserId) || authenticatedUserId != userId)
-            return Forbid();
+        if (!IsCurrentUser(userId)) return NotYourAccount();
 
         if (string.IsNullOrWhiteSpace(request.AvatarKey) || !AllowedAvatarKeys.Contains(request.AvatarKey))
-            return BadRequest(new { message = "Geçersiz avatar seçimi" });
+            return BadRequestMessage("Geçersiz avatar seçimi");
 
         var user = _context.Users.FirstOrDefault(u => u.Id == userId);
         if (user == null)
-            return NotFound(new { message = "Kullanıcı bulunamadı" });
+            return NotFoundMessage("Kullanıcı bulunamadı");
 
         user.AvatarKey = request.AvatarKey;
         _context.SaveChanges();
@@ -151,32 +178,10 @@ public class AuthController : ControllerBase
         user.Email,
         user.AvatarKey
     };
-
-    private string GenerateToken(User user)
-    {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
-            _config["Jwt:Key"] ?? "supersecretkey12345supersecretkey12345"));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
-        var claims = new[]
-        {
-            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new Claim(ClaimTypes.Name, user.Name),
-            new Claim(ClaimTypes.Email, user.Email)
-        };
-
-        var token = new JwtSecurityToken(
-            claims: claims,
-            expires: DateTime.UtcNow.AddDays(30),
-            signingCredentials: creds
-        );
-
-        return new JwtSecurityTokenHandler().WriteToken(token);
-    }
 }
 
 public record RegisterRequest(string Username, string Password, string Email, string Name);
-public record LoginRequest(string Email, string Password);  
+public record LoginRequest(string Email, string Password);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record UpdateProfileRequest(string Username, string Name);
 public record UpdateAvatarRequest(string AvatarKey);

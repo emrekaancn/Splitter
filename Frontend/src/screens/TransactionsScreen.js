@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { SPLIT_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 
 const TRANSACTION_BLUE = '#4aa3ff';
 const GROUP_ICON_PREFIX = 'group-icon:';
@@ -72,21 +72,12 @@ export default function TransactionsScreen() {
     }
 
     try {
-      const groupsResponse = await fetch(`${SPLIT_API_URL}/users/${userId}/groups`);
-      if (!groupsResponse.ok) {
-        setExpenses([]);
-        return;
-      }
-
-      const groups = await groupsResponse.json();
+      const groups = await apiFetch(`/api/Split/users/${userId}/groups`);
       const groupList = Array.isArray(groups) ? groups : [];
 
       const groupExpenseLists = await Promise.all(
         groupList.map(async (group) => {
-          const response = await fetch(`${SPLIT_API_URL}/groups/${group.id}/expenses`);
-          if (!response.ok) return [];
-
-          const groupExpenses = await response.json();
+          const groupExpenses = await apiFetch(`/api/Split/groups/${group.id}/expenses`).catch(() => []);
           return (Array.isArray(groupExpenses) ? groupExpenses : [])
             .filter((expense) => Number(expense.userId ?? expense.UserId) === Number(userId))
             .map((expense) => ({

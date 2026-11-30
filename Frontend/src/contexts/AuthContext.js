@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AUTH_API_URL } from '../api/config';
+import { apiFetch, setAuthToken, setUnauthorizedHandler } from '../api/client';
 
 const AuthContext = createContext();
 
@@ -17,9 +17,32 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadStoredAuth();
+  const logout = useCallback(async () => {
+    setAuthToken(null);
+    setToken(null);
+    setUser(null);
+    try {
+      await AsyncStorage.multiRemove(['token', 'user']);
+    } catch (error) {
+      console.error('Logout error:', error);
+    }
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      logout();
+    });
+    loadStoredAuth();
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
+
+  const saveSession = async (data) => {
+    setAuthToken(data.token);
+    setToken(data.token);
+    setUser(data.user);
+    await AsyncStorage.setItem('token', data.token);
+    await AsyncStorage.setItem('user', JSON.stringify(data.user));
+  };
 
   const loadStoredAuth = async () => {
     try {
@@ -32,11 +55,14 @@ export const AuthProvider = ({ children }) => {
       );
       
       if (storedToken && storedUser) {
+        setAuthToken(storedToken);
         setToken(storedToken);
         setUser(JSON.parse(storedUser));
+        refreshCurrentUser();
       }
     } catch (error) {
       console.error('Error loading stored auth:', error);
+      setAuthToken(null);
       setToken(null);
       setUser(null);
       AsyncStorage.removeItem('token').catch(() => {});
@@ -48,27 +74,14 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     try {
-      const response = await fetch(`${AUTH_API_URL}/login`, {
+      const data = await apiFetch('/api/auth/login', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }), 
+        auth: false,
+        body: { email: normalizeEmail(email), password },
+        errorMessage: 'E-posta veya şifre hatalı',
       });
 
-      if (!response.ok) {
-        const message = await readErrorMessage(response, 'Email veya şifre hatalı');
-        throw new Error(message);
-      }
-
-      const data = await response.json();
-      
-      setToken(data.token);
-      setUser(data.user);
-      
-      await AsyncStorage.setItem('token', data.token);
-      await AsyncStorage.setItem('user', JSON.stringify(data.user));
-      
+      await saveSession(data);
       return { success: true };
     } catch (error) {
       console.error('Login error:', error);
@@ -78,27 +91,14 @@ export const AuthProvider = ({ children }) => {
 
   const register = async (username, password, email, name) => {
     try {
-      const response = await fetch(`${AUTH_API_URL}/register`, {
+      const data = await apiFetch('/api/auth/register', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ username, password, email, name }),
+        auth: false,
+        body: { username, password, email: normalizeEmail(email), name },
+        errorMessage: 'Kayıt yapılamadı',
       });
-      
-      if (!response.ok) {
-        const message = await readErrorMessage(response, 'Kayıt yapılamadı');
-        throw new Error(message);
-      }
 
-      const data = await response.json();
-      
-      setToken(data.token);
-      setUser(data.user);
-      
-      await AsyncStorage.setItem('token', data.token);
-      await AsyncStorage.setItem('user', JSON.stringify(data.user));
-      
+      await saveSession(data);
       return { success: true };
     } catch (error) {
       console.error('Register error:', error);
@@ -106,14 +106,16 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = async () => {
+  // Kayıtlı oturumu sunucuda doğrular ve kullanıcı bilgisini tazeler. Token geçersizse 401 → logout.
+  const refreshCurrentUser = async () => {
     try {
-      setToken(null);
-      setUser(null);
-      await AsyncStorage.removeItem('token');
-      await AsyncStorage.removeItem('user');
+      const data = await apiFetch('/api/auth/me');
+      if (data?.user) {
+        setUser(data.user);
+        await AsyncStorage.setItem('user', JSON.stringify(data.user));
+      }
     } catch (error) {
-      console.error('Logout error:', error);
+      // Ağ hatasında çevrimdışı kalan oturumu koru; 401 durumunu client zaten ele aldı.
     }
   };
 
@@ -148,16 +150,8 @@ export const AuthProvider = ({ children }) => {
 
 export default AuthContext;
 
-async function readErrorMessage(response, fallback) {
-  const contentType = response.headers.get('content-type') ?? '';
-
-  if (contentType.includes('application/json')) {
-    const data = await response.json();
-    return data.error || data.message || fallback;
-  }
-
-  const text = await response.text();
-  return text || fallback;
+function normalizeEmail(email) {
+  return (email ?? '').trim().toLowerCase();
 }
 
 function withTimeout(promise, timeoutMs) {

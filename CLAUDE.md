@@ -23,7 +23,8 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 **Frontend** (`Frontend/`): Expo SDK 54, RN 0.81, React 19, React Navigation 7, AsyncStorage, `phosphor-react-native`, `expo-linear-gradient`. Stiller `StyleSheet` (Tailwind yok). Koyu tema + yeşil vurgu (`#00c17c`).
 - `App.js` → `AuthProvider` → `navigation/AuthNavigator` (Login/Register ↔ Main) → `navigation/MainNavigator` (Tab: Dashboard, Transfer, Activity, Transactions, Groups; Stack: GroupDetail, AddExpense, Transfers, Account, Settings, AddFriend).
 - API adresi `src/api/config.js` (Expo host IP:5107, `EXPO_PUBLIC_API_HOST/PORT` ile ezilebilir).
-- `contexts/AuthContext.js`: token ve user AsyncStorage'da; `login/register/logout/updateUser`.
+- `contexts/AuthContext.js`: token ve user AsyncStorage'da; `login/register/logout/updateUser`; açılışta `/api/auth/me` ile doğrular.
+- `src/api/client.js` → `apiFetch(path, { method, body, auth, errorMessage })`: token'ı ekler, hata mesajını çözer (`ApiError`), 401'de logout. Doğrudan `fetch` kullanma. Şifre/e-posta kuralları `src/utils/validation.js` (backend `Security/PasswordPolicy.cs` ile aynı).
 - Ölü dosyalar: `screens/HomeScreen.js`, `FriendsScreen.js`, `CreateGroupScreen.js`, tüm `* 2.*` dosyaları.
 
 ## Bilinen sorunlar
@@ -84,5 +85,6 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 - Uçtan uca test listesi çıkar ve birlikte geç.
 
 ## Komutlar
+- JWT anahtarı (ilk kurulum, dev): `cd Backend && dotnet user-secrets set Jwt:Key "$(openssl rand -base64 48)"`. Canlıda `Jwt__Key` ortam değişkeni; CORS için `Cors__AllowedOrigins__0=...`.
 - Backend: `cd Backend && dotnet build` · `dotnet run` (PostgreSQL localhost:5432 gerekli) · migration: `dotnet ef migrations add <Ad>`.
 - Frontend: `cd Frontend && npm start` (Node 20–23; package.json script'leri `/opt/homebrew/opt/node@22` kullanıyor).

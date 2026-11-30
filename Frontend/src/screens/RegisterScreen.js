@@ -12,6 +12,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
+import { PASSWORD_RULE_TEXT, isValidEmail, normalizeEmail, validatePassword } from '../utils/validation';
 import { theme } from '../theme.js';
 import { CapsLockIndicator } from '../components/CapsLockIndicator';
 
@@ -44,7 +45,7 @@ export default function RegisterScreen({ navigation }) {
 
     const normalizedUsername = username.trim();
     const normalizedPassword = password.trim();
-    const normalizedEmail = email.trim();
+    const normalizedEmail = normalizeEmail(email);
     const normalizedName = name.trim();
 
     const showError = (message) => {
@@ -58,18 +59,9 @@ export default function RegisterScreen({ navigation }) {
       return;
     }
 
-    if (normalizedPassword.length < 6) {
-      showError('Şifre en az 6 karakter olmalıdır');
-      return;
-    }
-
-    if (!/[A-Z]/.test(normalizedPassword)) {
-      showError('Şifre en az bir büyük harf içermelidir');
-      return;
-    }
-
-    if (!/[0-9]/.test(normalizedPassword)) {
-      showError('Şifre en az bir sayı içermelidir');
+    const passwordError = validatePassword(normalizedPassword);
+    if (passwordError) {
+      showError(passwordError);
       return;
     }
 
@@ -78,7 +70,7 @@ export default function RegisterScreen({ navigation }) {
       return;
     }
 
-    if (!normalizedEmail.includes('@') || !normalizedEmail.includes('.')) {
+    if (!isValidEmail(normalizedEmail)) {
       showError('Geçerli bir e-posta adresi giriniz');
       return;
     }
@@ -173,7 +165,7 @@ export default function RegisterScreen({ navigation }) {
             <Text style={styles.label}>Şifre</Text>
             <TextInput
               style={styles.input}
-              placeholder="En az 6 karakter, 1 büyük harf, 1 sayı"
+              placeholder={PASSWORD_RULE_TEXT}
               placeholderTextColor={theme.textDim}
               value={password}
               onChangeText={(text) => {

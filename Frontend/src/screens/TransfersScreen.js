@@ -6,11 +6,10 @@ import {
 import { Feather } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SPLIT_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 
-const API = SPLIT_API_URL;
 
 export default function TransfersScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
@@ -33,11 +32,10 @@ export default function TransfersScreen({ route, navigation }) {
 
   const fetchTransfers = async () => {
     try {
-      const res = await fetch(`${API}/groups/${groupId}/transfers`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/groups/${groupId}/transfers`);
       setTransfers(Array.isArray(data) ? data : []);
     } catch (e) {
-      Alert.alert('Hata', 'Ödemeler yüklenemedi');
+      Alert.alert('Hata', e.message || 'Ödemeler yüklenemedi');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -67,24 +65,18 @@ export default function TransfersScreen({ route, navigation }) {
 
     setPayingTransferKey(transferKey);
     try {
-      const response = await fetch(`${API}/groups/${groupId}/transfers/mark-paid`, {
+      await apiFetch(`/api/Split/groups/${groupId}/transfers/mark-paid`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fromUserId, toUserId, amount }),
+        body: { fromUserId, toUserId, amount },
+        errorMessage: 'Ödeme kapatılamadı',
       });
-
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Ödeme kapatılamadı');
-        Alert.alert('Hata', message);
-        return;
-      }
 
       setPaymentToConfirm(null);
       setTransfers(current => current.filter(transfer => getTransferKey(transfer) !== transferKey));
       fetchTransfers();
     } catch (e) {
       console.log('Confirm payment error:', e);
-      Alert.alert('Hata', 'Ödeme kapatılamadı');
+      Alert.alert('Hata', e.message || 'Ödeme kapatılamadı');
     } finally {
       setPayingTransferKey(null);
     }
@@ -246,18 +238,6 @@ export default function TransfersScreen({ route, navigation }) {
       </Modal>
     </View>
   );
-}
-
-async function readResponseMessage(response, fallback) {
-  const contentType = response.headers.get('content-type') ?? '';
-
-  if (contentType.includes('application/json')) {
-    const data = await response.json();
-    return data.error || data.message || fallback;
-  }
-
-  const text = await response.text();
-  return text || fallback;
 }
 
 const styles = StyleSheet.create({

@@ -18,7 +18,7 @@ import AddFriendScreen from '../screens/AddFriendScreen';
 import TransfersScreen from '../screens/TransfersScreen';
 import AccountScreen from '../screens/AccountScreen';
 import SettingsScreen from '../screens/SettingsScreen';
-import { SPLIT_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
 const Tab = createBottomTabNavigator();
@@ -36,10 +36,8 @@ function TabNavigator() {
       return [];
     }
 
-    const response = await fetch(`${SPLIT_API_URL}/users/${userId}/groups`);
-    if (!response.ok) return null;
-
-    const groups = await response.json();
+    const groups = await apiFetch(`/api/Split/users/${userId}/groups`).catch(() => null);
+    if (!groups) return null;
     return (Array.isArray(groups) ? groups : []).map((group) => String(group.id));
   }, [userId]);
 

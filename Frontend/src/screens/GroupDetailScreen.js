@@ -6,12 +6,10 @@ import {
 import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SPLIT_API_URL } from '../api/config';
-import { FRIENDS_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 
-const API = SPLIT_API_URL;
 const EXPENSE_CATEGORY_ICONS = [
   { match: ['araba', 'taksi', 'otobüs', 'metro', 'tren', 'uçak', 'yakıt', 'otopark', 'ulaşım'], icon: 'navigation', color: '#22d3ee' },
   { match: ['kira', 'fatura', 'tamir', 'mobilya', 'temizlik', 'aidat', 'bahçe', 'home'], icon: 'home', color: '#f59e0b' },
@@ -87,21 +85,19 @@ export default function GroupDetailScreen({ route, navigation }) {
 
   const fetchExpenses = async () => {
     try {
-      const res = await fetch(`${API}/groups/${groupId}/expenses`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/groups/${groupId}/expenses`);
       setExpenses(Array.isArray(data) ? data : []);
     } catch (e) {
-      Alert.alert('Hata', 'Harcamalar yüklenemedi');
+      Alert.alert('Hata', e.message || 'Harcamalar yüklenemedi');
     }
   };
 
   const fetchUsers = async () => {
     try {
-      const res = await fetch(`${API}/groups/${groupId}/members`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/groups/${groupId}/members`);
       setUsers(Array.isArray(data) ? data : []);
     } catch (e) {
-      Alert.alert('Hata', 'Kullanıcılar yüklenemedi');
+      Alert.alert('Hata', e.message || 'Üyeler yüklenemedi');
     }
   };
 
@@ -112,8 +108,7 @@ export default function GroupDetailScreen({ route, navigation }) {
     }
 
     try {
-      const res = await fetch(`${FRIENDS_API_URL}/list/${userId}`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/friends/list/${userId}`);
       setFriends(Array.isArray(data) ? data : []);
     } catch (e) {
       console.log('Friends load error:', e);
@@ -122,8 +117,7 @@ export default function GroupDetailScreen({ route, navigation }) {
 
   const fetchWeeklyBadges = async () => {
     try {
-      const res = await fetch(`${API}/groups/${groupId}/weekly-badges`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/groups/${groupId}/weekly-badges`);
       setWeeklyBadges(Array.isArray(data?.badges) ? data.badges : []);
     } catch (e) {
       console.log('Weekly badges load error:', e);
@@ -148,25 +142,16 @@ export default function GroupDetailScreen({ route, navigation }) {
 
     setAddingMemberId(friend.id);
     try {
-      const response = await fetch(`${API}/groups/${groupId}/members`, {
+      await apiFetch(`/api/Split/groups/${groupId}/members`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: friend.id,
-          addedById: userId,
-        }),
+        body: { userId: friend.id },
+        errorMessage: 'Arkadaş gruba eklenemedi',
       });
-
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Arkadaş gruba eklenemedi');
-        Alert.alert('Hata', message);
-        return;
-      }
 
       await fetchUsers();
       Alert.alert('Başarılı', `${friend.name || friend.username} gruba eklendi.`);
     } catch (e) {
-      Alert.alert('Hata', 'Arkadaş gruba eklenemedi');
+      Alert.alert('Hata', e.message || 'Arkadaş gruba eklenemedi');
     } finally {
       setAddingMemberId(null);
     }
@@ -191,18 +176,10 @@ export default function GroupDetailScreen({ route, navigation }) {
 
     setDeletingExpenseId(expenseToDelete);
     try {
-      const deleteUrl = `${API}/groups/${groupId}/expenses/${expenseToDelete}`;
-      console.log('Deleting expense:', deleteUrl);
-
-      const response = await fetch(deleteUrl, {
+      await apiFetch(`/api/Split/groups/${groupId}/expenses/${expenseToDelete}`, {
         method: 'DELETE',
+        errorMessage: 'Harcama silinemedi',
       });
-
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Harcama silinemedi');
-        Alert.alert('Hata', message);
-        return;
-      }
 
       setExpenses(current =>
         current.filter(expense => (expense.id ?? expense.Id) !== expenseToDelete)
@@ -211,7 +188,7 @@ export default function GroupDetailScreen({ route, navigation }) {
       await Promise.all([fetchExpenses(), fetchWeeklyBadges()]);
     } catch (e) {
       console.log('Delete expense error:', e);
-      Alert.alert('Hata', 'Harcama silinemedi');
+      Alert.alert('Hata', e.message || 'Harcama silinemedi');
     } finally {
       setDeletingExpenseId(null);
     }
@@ -504,16 +481,6 @@ export default function GroupDetailScreen({ route, navigation }) {
       </Modal>
     </View>
   );
-}
-
-async function readResponseMessage(response, fallback) {
-  const contentType = response.headers.get('content-type') ?? '';
-  if (contentType.includes('application/json')) {
-    const data = await response.json();
-    return data.error || data.message || fallback;
-  }
-  const text = await response.text();
-  return text || fallback;
 }
 
 const styles = StyleSheet.create({

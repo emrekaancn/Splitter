@@ -7,7 +7,7 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { ACTIVITY_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 
 const { width } = Dimensions.get('window');
 
@@ -39,14 +39,8 @@ export default function ActivityScreen() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${ACTIVITY_API_URL}/user/${userId}?view=${viewMode}`);
-      if (response.ok) {
-        const data = await response.json();
-        setActivityData(data || []);
-      } else {
-        console.log('Activity fetch error');
-        setActivityData([]);
-      }
+      const data = await apiFetch(`/api/activity/user/${userId}?view=${viewMode}`);
+      setActivityData(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Activity fetch error:', error);
       setActivityData([]);

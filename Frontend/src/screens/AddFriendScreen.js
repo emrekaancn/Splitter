@@ -9,7 +9,7 @@ import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { FRIENDS_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 
 const { width } = Dimensions.get('window');
 
@@ -30,23 +30,14 @@ export default function AddFriendScreen({ navigation }) {
     setLoading(true);
     try {
       const params = new URLSearchParams({ query: username.trim() });
-      const currentUserId = user?.id ?? user?.Id ?? user?.userId;
-      if (currentUserId) {
-        params.append('currentUserId', String(currentUserId));
-      }
-
-      const response = await fetch(`${FRIENDS_API_URL}/search?${params.toString()}`);
-      if (response.ok) {
-        const data = await response.json();
-        setSearchResults(data || []);
-      } else {
-        const data = await response.json().catch(() => null);
-        Alert.alert('Hata', data?.error || 'Kullanıcı aranırken hata oluştu');
-        setSearchResults([]);
-      }
+      const data = await apiFetch(`/api/friends/search?${params.toString()}`, {
+        errorMessage: 'Kullanıcı aranırken hata oluştu',
+      });
+      setSearchResults(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('User search error:', error);
-      Alert.alert('Hata', 'Kullanıcı aranırken hata oluştu');
+      Alert.alert('Hata', error.message || 'Kullanıcı aranırken hata oluştu');
+      setSearchResults([]);
     } finally {
       setLoading(false);
     }
@@ -61,33 +52,21 @@ export default function AddFriendScreen({ navigation }) {
     setSendingRequests(prev => new Set(prev).add(targetUserId));
     
     try {
-      const requesterId = user?.id ?? user?.Id ?? user?.userId;
-      const response = await fetch(`${FRIENDS_API_URL}/request`, {
+      await apiFetch('/api/friends/request', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          requesterId,
-          addresseeId: targetUserId
-        })
+        body: { addresseeId: targetUserId },
+        errorMessage: 'İstek gönderilirken hata oluştu',
       });
 
-      if (response.ok) {
-        // Update local state
-        setSearchResults(prev => prev.map(user => 
-          user.id === targetUserId 
-            ? { ...user, requestSent: true }
-            : user
-        ));
-        Alert.alert('Başarılı', 'Arkadaşlık isteği gönderildi');
-      } else {
-        const data = await response.json().catch(() => null);
-        Alert.alert('Hata', data?.error || 'İstek gönderilirken hata oluştu');
-      }
+      setSearchResults(prev => prev.map(result =>
+        result.id === targetUserId
+          ? { ...result, requestSent: true }
+          : result
+      ));
+      Alert.alert('Başarılı', 'Arkadaşlık isteği gönderildi');
     } catch (error) {
       console.log('Friend request error:', error);
-      Alert.alert('Hata', 'İstek gönderilirken hata oluştu');
+      Alert.alert('Hata', error.message || 'İstek gönderilirken hata oluştu');
     } finally {
       setSendingRequests(prev => {
         const newSet = new Set(prev);
@@ -231,7 +210,7 @@ export default function AddFriendScreen({ navigation }) {
                 </View>
                 <View style={styles.tipItem}>
                   <Feather name="check-circle" size={16} color={theme.accent} />
-                  <Text style={styles.tipText}>Kullanıcı adı, ad veya email ile arayabilirsin</Text>
+                  <Text style={styles.tipText}>Kullanıcı adı, ad veya tam e-posta adresiyle arayabilirsin</Text>
                 </View>
                 <View style={styles.tipItem}>
                   <Feather name="check-circle" size={16} color={theme.accent} />

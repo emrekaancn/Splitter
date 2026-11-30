@@ -8,10 +8,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../theme.js';
-import { FRIENDS_API_URL, SPLIT_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
-const API = SPLIT_API_URL;
 const { width } = Dimensions.get('window');
 const GROUP_ICON_PREFIX = 'group-icon:';
 const GROUP_ICON_OPTIONS = [
@@ -374,8 +373,7 @@ export default function DashboardScreen({ navigation }) {
 
     setFriendsLoading(true);
     try {
-      const response = await fetch(`${FRIENDS_API_URL}/list/${userId}`);
-      const data = await response.json();
+      const data = await apiFetch(`/api/friends/list/${userId}`);
       setFriends(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Friends load error:', error);
@@ -392,8 +390,7 @@ export default function DashboardScreen({ navigation }) {
     }
 
     try {
-      const response = await fetch(`${FRIENDS_API_URL}/requests/${userId}`);
-      const data = await response.json();
+      const data = await apiFetch(`/api/friends/requests/${userId}`);
       setFriendRequests(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Friend requests load error:', error);
@@ -410,8 +407,7 @@ export default function DashboardScreen({ navigation }) {
         return;
       }
 
-      const res = await fetch(`${API}/users/${userId}/groups`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/users/${userId}/groups`);
       const userGroups = Array.isArray(data) ? data : [];
       setGroups(userGroups);
 
@@ -419,10 +415,7 @@ export default function DashboardScreen({ navigation }) {
       let totalPayables = 0;
       for (const g of userGroups) {
         try {
-          const balanceRes = await fetch(`${API}/groups/${g.id}/balance/${userId}`);
-          if (!balanceRes.ok) continue;
-
-          const result = await balanceRes.json();
+          const result = await apiFetch(`/api/Split/groups/${g.id}/balance/${userId}`);
           const balance = Number(result?.balance || 0);
           if (balance > 0) {
             totalReceivables += balance;
@@ -493,21 +486,17 @@ export default function DashboardScreen({ navigation }) {
 
   const respondToFriendRequest = async (friendshipId, action) => {
     try {
-      const response = await fetch(`${FRIENDS_API_URL}/${action}/${friendshipId}`, {
+      await apiFetch(`/api/friends/${action}/${friendshipId}`, {
         method: 'POST',
+        errorMessage: 'İstek güncellenemedi.',
       });
-
-      if (!response.ok) {
-        Alert.alert('Hata', 'İstek güncellenemedi.');
-        return;
-      }
 
       setFriendRequests((prev) => prev.filter((request) => request.id !== friendshipId));
       await fetchFriendRequests();
       await fetchFriends();
       Alert.alert('Başarılı', action === 'accept' ? 'Arkadaşlık isteği kabul edildi.' : 'Arkadaşlık isteği reddedildi.');
     } catch (error) {
-      Alert.alert('Hata', 'İstek güncellenemedi.');
+      Alert.alert('Hata', error.message || 'İstek güncellenemedi.');
     }
   };
 

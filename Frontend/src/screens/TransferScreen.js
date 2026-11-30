@@ -7,7 +7,7 @@ import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { TRANSFERS_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 
 export default function TransferScreen() {
   const insets = useSafeAreaInsets();
@@ -27,71 +27,14 @@ export default function TransferScreen() {
     }
 
     try {
-      const response = await fetch(`${TRANSFERS_API_URL}/user/${user.id}`);
-      if (response.ok) {
-        const data = await response.json();
-        setTransfers(data || []);
-      } else {
-        console.log('Transfer fetch error');
-        // Mock data for testing
-        setTransfers([
-          {
-            id: 1,
-            fromUser: 'Ahmet Yılmaz',
-            toUser: 'Sen',
-            amount: 250.00,
-            purpose: 'Restoran hesabı',
-            groupName: 'Arkadaşlar',
-            date: '2024-04-30T18:30:00',
-            type: 'incoming'
-          },
-          {
-            id: 2,
-            fromUser: 'Sen',
-            toUser: 'Mehmet Kaya',
-            amount: 150.00,
-            purpose: 'Sinema biletleri',
-            groupName: 'Film Grubu',
-            date: '2024-04-29T20:15:00',
-            type: 'outgoing'
-          },
-          {
-            id: 3,
-            fromUser: 'Ayşe Demir',
-            toUser: 'Sen',
-            amount: 75.50,
-            purpose: 'Kahve ikramı',
-            groupName: 'İş Arkadaşları',
-            date: '2024-04-29T14:20:00',
-            type: 'incoming'
-          },
-          {
-            id: 4,
-            fromUser: 'Sen',
-            toUser: 'Fatma Çelik',
-            amount: 320.00,
-            purpose: 'Market alışverişi',
-            groupName: 'Ev Arkadaşları',
-            date: '2024-04-28T16:45:00',
-            type: 'outgoing'
-          }
-        ]);
-      }
+      const data = await apiFetch(`/api/transfers/user/${user.id}`, {
+        errorMessage: 'Transferler yüklenemedi',
+      });
+      setTransfers(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Transfer fetch error:', error);
-      // Mock data for testing
-      setTransfers([
-        {
-          id: 1,
-          fromUser: 'Ahmet Yılmaz',
-          toUser: 'Sen',
-          amount: 250.00,
-          purpose: 'Restoran hesabı',
-          groupName: 'Arkadaşlar',
-          date: '2024-04-30T18:30:00',
-          type: 'incoming'
-        }
-      ]);
+      setTransfers([]);
+      Alert.alert('Hata', error.message || 'Transferler yüklenemedi');
     } finally {
       setLoading(false);
       setRefreshing(false);

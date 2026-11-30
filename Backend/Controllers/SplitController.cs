@@ -6,9 +6,8 @@ using Split.Services;
 
 namespace Split.Controllers;
 
-[ApiController]
 [Route("api/[controller]")]
-public class SplitController : ControllerBase
+public class SplitController : ApiControllerBase
 {
     private readonly AppDbContext          _context;
     private readonly SplitSettlementService _settlementService;
@@ -27,95 +26,40 @@ public class SplitController : ControllerBase
         _environment = environment;
     }
 
-    // ─── USERS ────────────────────────────────────────────────
-
-    // POST api/split/users
-    [HttpPost("users")]
-    public IActionResult AddUser([FromBody] User user)
-    {
-        _context.Users.Add(user);
-        _context.SaveChanges();
-        return CreatedAtAction(nameof(AddUser), new { id = user.Id }, user);
-    }
-
-    // GET api/split/users
-    [HttpGet("users")]
-    public IActionResult GetUsers()
-    {
-        var users = _context.Users.ToList();
-        return Ok(users);
-    }
-
     // ─── GROUPS ───────────────────────────────────────────────
 
-    // POST api/split/groups
+    // POST api/split/groups — oluşturan kişi token'daki kullanıcıdır ve ilk üye (yönetici) olur.
     [HttpPost("groups")]
     public IActionResult CreateGroup([FromBody] CreateGroupRequest request)
     {
-        try
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequestMessage("Grup adı zorunludur");
+
+        var name = request.Name.Trim();
+        if (name.Length > 100)
+            return BadRequestMessage("Grup adı en fazla 100 karakter olabilir");
+
+        var group = new Group
         {
-            if (string.IsNullOrWhiteSpace(request.Name))
-                return BadRequest("Grup adı zorunludur");
+            Name = name,
+            Description = request.Description,
+            CreatedAt = DateTime.UtcNow,
+            DeadlineAt = request.DeadlineAt
+        };
 
-            var group = new Group
-            {
-                Name = request.Name.Trim(),
-                Description = request.Description,
-                CreatedAt = DateTime.UtcNow,
-                DeadlineAt = request.DeadlineAt
-            };
-
-            _context.Groups.Add(group);
-
-            if (request.CreatedById is int createdById)
-            {
-                var creatorExists = _context.Users.Any(u => u.Id == createdById);
-                if (!creatorExists)
-                    return BadRequest("Grubu oluşturan kullanıcı bulunamadı");
-
-                _context.GroupMembers.Add(new GroupMember
-                {
-                    Group = group,
-                    UserId = createdById
-                });
-            }
-
-            _context.SaveChanges();
-            var createdGroup = new
-            {
-                id = group.Id,
-                name = group.Name,
-                description = group.Description,
-                createdAt = group.CreatedAt,
-                deadlineAt = group.DeadlineAt,
-                photoUrl = group.PhotoUrl,
-                members = request.CreatedById is int creatorIdForResponse
-                    ? new object[] { new { userId = creatorIdForResponse } }
-                    : Array.Empty<object>()
-            };
-
-            return Created($"/api/split/groups/{group.Id}", createdGroup);
-        }
-        catch (Exception ex)
+        _context.Groups.Add(group);
+        _context.GroupMembers.Add(new GroupMember
         {
-            return StatusCode(500, new
-            {
-                error = "Grup oluşturulurken hata oluştu",
-                details = ex.InnerException?.Message ?? ex.Message
-            });
-        }
-    }
+            Group = group,
+            UserId = CurrentUserId
+        });
+        _context.SaveChanges();
 
-    // GET api/split/groups
-    [HttpGet("groups")]
-    public IActionResult GetGroups()
-    {
-        var groups = _context.Groups
-            .Include(g => g.Members)
-                .ThenInclude(m => m.User)
-            .Where(g => g.DeadlineAt == null || g.DeadlineAt > DateTime.UtcNow)
-            .ToList();
-        return Ok(groups);
+        var created = _context.Groups
+            .Include(g => g.Members).ThenInclude(m => m.User)
+            .First(g => g.Id == group.Id);
+
+        return Created($"/api/split/groups/{group.Id}", ToGroupDto(created));
     }
 
     // POST api/split/groups/{groupId}/photo
@@ -123,11 +67,12 @@ public class SplitController : ControllerBase
     public async Task<IActionResult> UploadGroupPhoto(int groupId, [FromBody] GroupPhotoUploadRequest request)
     {
         var group = await _context.Groups.FindAsync(groupId);
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (group == null || !await _context.IsGroupMemberAsync(groupId, CurrentUserId))
+            return GroupNotFound();
 
         var safetyResult = _groupPhotoSafetyService.Validate(request.Base64Image, request.MimeType);
         if (!safetyResult.IsApproved || safetyResult.Bytes == null)
-            return BadRequest(new { error = safetyResult.Reason ?? "Fotoğraf güvenlik filtresinden geçemedi" });
+            return BadRequestMessage(safetyResult.Reason ?? "Fotoğraf güvenlik filtresinden geçemedi");
 
         var extension = request.MimeType.ToLowerInvariant() switch
         {
@@ -155,39 +100,36 @@ public class SplitController : ControllerBase
     [HttpGet("users/{userId}/groups")]
     public IActionResult GetUserGroups(int userId)
     {
-        var userExists = _context.Users.Any(u => u.Id == userId);
-        if (!userExists) return NotFound("Kullanıcı bulunamadı");
+        if (!IsCurrentUser(userId)) return NotYourAccount();
 
         var groups = _context.Groups
             .Include(g => g.Members)
                 .ThenInclude(m => m.User)
             .Where(g => g.Members.Any(m => m.UserId == userId))
             .Where(g => g.DeadlineAt == null || g.DeadlineAt > DateTime.UtcNow)
+            .ToList()
+            .Select(ToGroupDto)
             .ToList();
 
         return Ok(groups);
     }
 
-    // POST api/split/groups/{groupId}/members
+    // POST api/split/groups/{groupId}/members — yalnızca grup yöneticisi
     [HttpPost("groups/{groupId}/members")]
     public IActionResult AddMember(int groupId, [FromBody] AddMemberRequest request)
     {
         var group = _context.Groups.Find(groupId);
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (group == null || !_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        if (request.AddedById is not int addedById)
-            return BadRequest("Üye eklemek için yönetici bilgisi gerekli");
-
-        if (!IsGroupAdmin(groupId, addedById))
-            return BadRequest("Bu gruba yalnızca grup yöneticisi üye ekleyebilir");
+        if (!_context.IsGroupAdmin(groupId, CurrentUserId))
+            return Forbidden("Bu gruba yalnızca grup yöneticisi üye ekleyebilir");
 
         var user = _context.Users.Find(request.UserId);
-        if (user == null) return NotFound("Kullanıcı bulunamadı");
+        if (user == null) return NotFoundMessage("Kullanıcı bulunamadı");
 
-        // Zaten üye mi?
-        var exists = _context.GroupMembers
-            .Any(gm => gm.GroupId == groupId && gm.UserId == request.UserId);
-        if (exists) return BadRequest("Kullanıcı zaten bu grubun üyesi");
+        var exists = _context.IsGroupMember(groupId, request.UserId);
+        if (exists) return BadRequestMessage("Kullanıcı zaten bu grubun üyesi");
 
         _context.GroupMembers.Add(new GroupMember
         {
@@ -203,10 +145,10 @@ public class SplitController : ControllerBase
     [HttpGet("groups/{groupId}/members")]
     public IActionResult GetGroupMembers(int groupId)
     {
-        var group = _context.Groups.Find(groupId);
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        var adminUserId = GetGroupAdminUserId(groupId);
+        var adminUserId = _context.GetGroupAdminUserId(groupId);
         var members = _context.GroupMembers
             .Where(gm => gm.GroupId == groupId)
             .Include(gm => gm.User)
@@ -216,7 +158,7 @@ public class SplitController : ControllerBase
                 id = gm.UserId,
                 name = gm.User != null ? gm.User.Name : "",
                 username = gm.User != null ? gm.User.Username : "",
-                email = gm.User != null ? gm.User.Email : "",
+                avatarKey = gm.User != null ? gm.User.AvatarKey : null,
                 joinedAt = gm.JoinedAt,
                 isAdmin = adminUserId.HasValue && gm.UserId == adminUserId.Value
             })
@@ -229,12 +171,15 @@ public class SplitController : ControllerBase
     [HttpGet("groups/{groupId}/weekly-badges")]
     public IActionResult GetGroupWeeklyBadges(int groupId)
     {
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
+
         var group = _context.Groups
             .Include(g => g.Members)
                 .ThenInclude(gm => gm.User)
             .FirstOrDefault(g => g.Id == groupId);
 
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (group == null) return GroupNotFound();
 
         var weekStart = GetCurrentWeekStart();
         var weekEnd = weekStart.AddDays(7);
@@ -254,8 +199,7 @@ public class SplitController : ControllerBase
     [HttpGet("users/{userId}/badges")]
     public IActionResult GetUserBadges(int userId)
     {
-        var userExists = _context.Users.Any(u => u.Id == userId);
-        if (!userExists) return NotFound("Kullanıcı bulunamadı");
+        if (!IsCurrentUser(userId)) return NotYourAccount();
 
         var weekStart = GetCurrentWeekStart();
         var weekEnd = weekStart.AddDays(7);
@@ -295,43 +239,81 @@ public class SplitController : ControllerBase
 
     // ─── EXPENSES ─────────────────────────────────────────────
 
-    // POST api/split/groups/{groupId}/expenses
+    // POST api/split/groups/{groupId}/expenses — ödeyen token'daki kullanıcıdır.
     [HttpPost("groups/{groupId}/expenses")]
-    public IActionResult AddExpense(int groupId, [FromBody] Expense expense)
+    public IActionResult AddExpense(int groupId, [FromBody] AddExpenseRequest request)
     {
-        var group = _context.Groups.Find(groupId);
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        var user = _context.Users.Find(expense.UserId);
-        if (user == null) return BadRequest("Kullanıcı bulunamadı");
+        if (request.Amount <= 0)
+            return BadRequestMessage("Tutar sıfırdan büyük olmalı");
 
-        // Kullanıcı bu grubun üyesi mi?
-        var isMember = _context.GroupMembers
-            .Any(gm => gm.GroupId == groupId && gm.UserId == expense.UserId);
-        if (!isMember) return BadRequest("Kullanıcı bu grubun üyesi değil");
+        if (string.IsNullOrWhiteSpace(request.Category))
+            return BadRequestMessage("Kategori zorunlu");
 
-        expense.GroupId = groupId;
-        expense.User    = user;
+        var expense = new Expense
+        {
+            Amount = request.Amount,
+            Category = request.Category.Trim(),
+            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Date = DateTime.UtcNow,
+            UserId = CurrentUserId,
+            GroupId = groupId
+        };
 
         _context.Expenses.Add(expense);
         _context.SaveChanges();
 
-        return CreatedAtAction(nameof(AddExpense), new { id = expense.Id }, expense);
+        expense.User = _context.Users.Find(CurrentUserId);
+        return Created($"/api/split/groups/{groupId}/expenses/{expense.Id}", ToExpenseDto(expense));
     }
 
     // GET api/split/groups/{groupId}/expenses
     [HttpGet("groups/{groupId}/expenses")]
     public IActionResult GetExpenses(int groupId)
     {
-        var group = _context.Groups.Find(groupId);
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
 
         var expenses = _context.Expenses
             .Include(e => e.User)
             .Where(e => e.GroupId == groupId)
+            .ToList()
+            .Select(ToExpenseDto)
             .ToList();
 
         return Ok(expenses);
+    }
+
+    // DELETE api/split/groups/{groupId}/expenses/{expenseId} — harcamayı ödeyen veya grup yöneticisi
+    [HttpDelete("groups/{groupId}/expenses/{expenseId}")]
+    public IActionResult DeleteExpense(int groupId, int expenseId)
+    {
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
+
+        var expense = _context.Expenses
+            .FirstOrDefault(e => e.Id == expenseId && e.GroupId == groupId);
+
+        if (expense == null) return NotFoundMessage("Harcama bulunamadı");
+
+        if (expense.UserId != CurrentUserId && !_context.IsGroupAdmin(groupId, CurrentUserId))
+            return Forbidden("Bu harcamayı yalnızca ödeyen kişi veya grup yöneticisi silebilir");
+
+        var payments = _context.Payments
+            .Where(p => p.ExpenseId == expenseId)
+            .ToList();
+
+        if (payments.Count > 0)
+        {
+            _context.Payments.RemoveRange(payments);
+        }
+
+        _context.Expenses.Remove(expense);
+        _context.SaveChanges();
+
+        return NoContent();
     }
 
     // ─── SETTLEMENT ───────────────────────────────────────────
@@ -355,13 +337,13 @@ public class SplitController : ControllerBase
             .Include(g => g.Members)
             .FirstOrDefault(g => g.Id == groupId);
 
-        if (group == null) return NotFound("Grup bulunamadı");
+        if (group == null || !group.Members.Any(gm => gm.UserId == CurrentUserId))
+            return GroupNotFound();
 
         var memberCount = group.Members.Count;
-        if (memberCount == 0) return Ok(new { balance = 0m });
 
         var isMember = group.Members.Any(gm => gm.UserId == userId);
-        if (!isMember) return BadRequest("Kullanıcı bu grubun üyesi değil");
+        if (!isMember) return BadRequestMessage("Kullanıcı bu grubun üyesi değil");
 
         var expenses = _context.Expenses
             .Where(e => e.GroupId == groupId)
@@ -419,20 +401,23 @@ public class SplitController : ControllerBase
         return Ok(transfers);
     }
 
-    // POST api/split/groups/{groupId}/transfers/mark-paid
+    // POST api/split/groups/{groupId}/transfers/mark-paid — yalnızca transferin tarafları
     [HttpPost("groups/{groupId}/transfers/mark-paid")]
     public IActionResult MarkTransferPaid(int groupId, [FromBody] MarkTransferPaidRequest request)
     {
-        if (request.Amount <= 0) return BadRequest("Ödeme tutarı geçersiz");
+        if (request.Amount <= 0) return BadRequestMessage("Ödeme tutarı geçersiz");
 
         var (users, expenses, error) = GetGroupData(groupId);
         if (error != null) return error;
         var groupUsers = users!;
         var groupExpenses = expenses!;
 
+        if (!IsCurrentUser(request.FromUserId) && !IsCurrentUser(request.ToUserId))
+            return Forbidden("Yalnızca ödemenin tarafları bu ödemeyi kapatabilir");
+
         var fromIsMember = groupUsers.Any(u => u.Id == request.FromUserId);
         var toIsMember = groupUsers.Any(u => u.Id == request.ToUserId);
-        if (!fromIsMember || !toIsMember) return BadRequest("Ödeme tarafları bu grubun üyesi değil");
+        if (!fromIsMember || !toIsMember) return BadRequestMessage("Ödeme tarafları bu grubun üyesi değil");
 
         var expenseIds = groupExpenses.Select(e => e.Id).ToList();
         var paidPayments = _context.Payments
@@ -445,10 +430,10 @@ public class SplitController : ControllerBase
             t.ToUserId == request.ToUserId &&
             Math.Abs(t.Amount - request.Amount) < 0.01m);
 
-        if (currentTransfer == null) return BadRequest("Bu ödeme için açık borç bulunamadı");
+        if (currentTransfer == null) return BadRequestMessage("Bu ödeme için açık borç bulunamadı");
 
         var anchorExpense = groupExpenses.OrderBy(e => e.Id).FirstOrDefault();
-        if (anchorExpense == null) return BadRequest("Ödeme kaydı için harcama bulunamadı");
+        if (anchorExpense == null) return BadRequestMessage("Ödeme kaydı için harcama bulunamadı");
 
         var payment = new Payment
         {
@@ -474,14 +459,45 @@ public class SplitController : ControllerBase
         });
     }
 
+    // DELETE api/split/groups/{groupId} — yalnızca grup yöneticisi
+    [HttpDelete("groups/{groupId}")]
+    public IActionResult DeleteGroup(int groupId)
+    {
+        var group = _context.Groups
+            .Include(g => g.Members)
+            .Include(g => g.Expenses)
+            .FirstOrDefault(g => g.Id == groupId);
+
+        if (group == null || !group.Members.Any(m => m.UserId == CurrentUserId))
+            return GroupNotFound();
+
+        if (!_context.IsGroupAdmin(groupId, CurrentUserId))
+            return Forbidden("Grubu yalnızca grup yöneticisi silebilir");
+
+        var expenseIds = group.Expenses.Select(e => e.Id).ToList();
+        if (expenseIds.Count > 0)
+        {
+            var payments = _context.Payments
+                .Where(p => p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
+                .ToList();
+            _context.Payments.RemoveRange(payments);
+        }
+
+        _context.Expenses.RemoveRange(group.Expenses);
+        _context.GroupMembers.RemoveRange(group.Members);
+        _context.Groups.Remove(group);
+        _context.SaveChanges();
+
+        return NoContent();
+    }
+
     // ─── HELPER ───────────────────────────────────────────────
 
     private (List<User>? users, List<Expense>? expenses, IActionResult? error)
         GetGroupData(int groupId)
     {
-        var group = _context.Groups.Find(groupId);
-        if (group == null)
-            return (null, null, NotFound("Grup bulunamadı"));
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return (null, null, GroupNotFound());
 
         var users = _context.GroupMembers
             .Where(gm => gm.GroupId == groupId)
@@ -499,20 +515,39 @@ public class SplitController : ControllerBase
         return (users!, expenses, null);
     }
 
-    private int? GetGroupAdminUserId(int groupId)
+    private static object ToGroupDto(Group group) => new
     {
-        return _context.GroupMembers
-            .Where(gm => gm.GroupId == groupId)
-            .OrderBy(gm => gm.JoinedAt)
-            .ThenBy(gm => gm.UserId)
-            .Select(gm => (int?)gm.UserId)
-            .FirstOrDefault();
-    }
+        id = group.Id,
+        name = group.Name,
+        description = group.Description,
+        createdAt = group.CreatedAt,
+        deadlineAt = group.DeadlineAt,
+        photoUrl = group.PhotoUrl,
+        memberCount = group.Members.Count,
+        members = group.Members
+            .OrderBy(m => m.JoinedAt)
+            .Select(m => new
+            {
+                userId = m.UserId,
+                name = m.User?.Name ?? "",
+                username = m.User?.Username ?? "",
+                avatarKey = m.User?.AvatarKey,
+                joinedAt = m.JoinedAt
+            })
+            .ToList()
+    };
 
-    private bool IsGroupAdmin(int groupId, int userId)
+    private static object ToExpenseDto(Expense expense) => new
     {
-        return GetGroupAdminUserId(groupId) == userId;
-    }
+        id = expense.Id,
+        amount = expense.Amount,
+        category = expense.Category,
+        description = expense.Description,
+        date = expense.Date,
+        userId = expense.UserId,
+        groupId = expense.GroupId,
+        userName = expense.User?.Name ?? ""
+    };
 
     private static DateTime GetCurrentWeekStart()
     {
@@ -594,83 +629,12 @@ public class SplitController : ControllerBase
             }
         };
     }
-    // DELETE api/split/groups/{groupId}/expenses/{expenseId}
-    [HttpDelete("groups/{groupId}/expenses/{expenseId}")]
-    public IActionResult DeleteExpense(int groupId, int expenseId)
-    {
-        try
-        {
-            var expense = _context.Expenses
-                .FirstOrDefault(e => e.Id == expenseId && e.GroupId == groupId);
-
-            if (expense == null) return NotFound("Harcama bulunamadı");
-
-            var payments = _context.Payments
-                .Where(p => p.ExpenseId == expenseId)
-                .ToList();
-
-            if (payments.Count > 0)
-            {
-                _context.Payments.RemoveRange(payments);
-            }
-
-            _context.Expenses.Remove(expense);
-            _context.SaveChanges();
-
-            return NoContent();
-        }
-        catch (Exception ex)
-        {
-            return StatusCode(500, new
-            {
-                error = "Harcama silinirken hata oluştu",
-                details = ex.Message
-            });
-        }
-    }
-    // DELETE api/split/groups/{groupId}
-    [HttpDelete("groups/{groupId}")]
-    public IActionResult DeleteGroup(int groupId)
-    {
-        try
-        {
-            var group = _context.Groups
-                .Include(g => g.Members)
-                .Include(g => g.Expenses)
-                .FirstOrDefault(g => g.Id == groupId);
-
-            if (group == null) return NotFound("Grup bulunamadı");
-
-            var expenseIds = group.Expenses.Select(e => e.Id).ToList();
-            if (expenseIds.Count > 0)
-            {
-                var payments = _context.Payments
-                    .Where(p => p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
-                    .ToList();
-                _context.Payments.RemoveRange(payments);
-            }
-
-            _context.Expenses.RemoveRange(group.Expenses);
-            _context.GroupMembers.RemoveRange(group.Members);
-            _context.Groups.Remove(group);
-            _context.SaveChanges();
-
-            return NoContent();
-        }
-        catch (Exception ex)
-        {
-            return StatusCode(500, new
-            {
-                error = "Grup silinirken hata oluştu",
-                details = ex.Message
-            });
-        }
-    }
 }
 
 // Request DTO'ları
-public record AddMemberRequest(int UserId, int? AddedById);
-public record CreateGroupRequest(string Name, string? Description, int? CreatedById, DateTime? DeadlineAt);
+public record AddMemberRequest(int UserId);
+public record CreateGroupRequest(string Name, string? Description, DateTime? DeadlineAt);
+public record AddExpenseRequest(decimal Amount, string Category, string? Description);
 public record MarkTransferPaidRequest(int FromUserId, int ToUserId, decimal Amount);
 public record GroupPhotoUploadRequest(string Base64Image, string MimeType);
 

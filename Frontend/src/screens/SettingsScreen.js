@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../theme.js';
-import { AUTH_API_URL } from '../api/config';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
 const NOTIFICATION_STORAGE_KEY = 'settings_notification_preferences';
@@ -119,26 +119,19 @@ export default function SettingsScreen({ navigation }) {
 
     setSavingProfile(true);
     try {
-      const response = await fetch(`${AUTH_API_URL}/user/${userId}/profile`, {
+      const data = await apiFetch(`/api/auth/user/${userId}/profile`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           name: nextName,
           username: nextUsername,
-        }),
+        },
+        errorMessage: 'Profil güncellenemedi.',
       });
 
-      if (!response.ok) {
-        const message = await readResponseMessage(response, 'Profil güncellenemedi.');
-        Alert.alert('Hata', message);
-        return;
-      }
-
-      const data = await response.json();
       await updateUser(data.user);
       Alert.alert('Başarılı', 'Profil bilgilerin güncellendi.');
     } catch (error) {
-      Alert.alert('Hata', 'Sunucuya bağlanılamadı.');
+      Alert.alert('Hata', error.message || 'Profil güncellenemedi.');
     } finally {
       setSavingProfile(false);
     }
@@ -343,18 +336,6 @@ export default function SettingsScreen({ navigation }) {
       </ScrollView>
     </View>
   );
-}
-
-async function readResponseMessage(response, fallback) {
-  const contentType = response.headers.get('content-type') ?? '';
-
-  if (contentType.includes('application/json')) {
-    const data = await response.json();
-    return data.error || data.message || fallback;
-  }
-
-  const text = await response.text();
-  return text || fallback;
 }
 
 const styles = StyleSheet.create({

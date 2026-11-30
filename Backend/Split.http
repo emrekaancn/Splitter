@@ -1,5 +1,6 @@
 @host = http://localhost:5107
-# Login yanıtındaki token'ı buraya yapıştır
+# Login yanıtındaki token'ı buraya yapıştır. Kullanıcı kimliği her zaman token'dan okunur;
+# route'taki userId token'daki kullanıcıyla eşleşmezse 403 döner.
 @token = BURAYA_TOKEN
 @userId = 1
 @groupId = 1
@@ -24,6 +25,10 @@ Content-Type: application/json
   "email": "deneme@example.com",
   "password": "Sifre123!"
 }
+
+###
+GET {{host}}/api/auth/me
+Authorization: Bearer {{token}}
 
 ###
 POST {{host}}/api/auth/change-password
@@ -63,7 +68,6 @@ Content-Type: application/json
 {
   "name": "Kapadokya Gezisi",
   "description": "group-icon:mountain",
-  "createdById": {{userId}},
   "deadlineAt": null
 }
 
@@ -81,8 +85,7 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "userId": 2,
-  "addedById": {{userId}}
+  "userId": 2
 }
 
 ###
@@ -108,9 +111,7 @@ Content-Type: application/json
 {
   "amount": 1250.50,
   "category": "Yemek",
-  "description": "Akşam yemeği",
-  "userId": {{userId}},
-  "groupId": {{groupId}}
+  "description": "Akşam yemeği"
 }
 
 ###
@@ -130,7 +131,6 @@ Content-Type: application/json
   "amount": 300,
   "category": "Ulaşım",
   "description": "Taksi",
-  "userId": {{userId}},
   "groupId": {{groupId}}
 }
 
@@ -189,7 +189,7 @@ Authorization: Bearer {{token}}
 
 ### ---------- Arkadaşlar ----------
 
-GET {{host}}/api/friends/search?query=den&currentUserId={{userId}}
+GET {{host}}/api/friends/search?query=den
 Authorization: Bearer {{token}}
 
 ###
@@ -198,7 +198,6 @@ Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
-  "requesterId": {{userId}},
   "addresseeId": 2
 }
 

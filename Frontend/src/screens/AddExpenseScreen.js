@@ -9,9 +9,8 @@ import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import SpringPressable from '../components/SpringPressable';
 import { theme } from '../theme.js';
 import { useAuth } from '../contexts/AuthContext';
-import { API_BASE_URL, SPLIT_API_URL } from '../api/config';
+import { apiFetch, resolveApiUrl } from '../api/client';
 
-const API = SPLIT_API_URL;
 const DEFAULT_CURRENCY_STORAGE_KEY = 'defaultExpenseCurrency';
 const GROUP_ICON_PREFIX = 'group-icon:';
 const GROUP_ICON_OPTIONS = [
@@ -96,7 +95,7 @@ const getGroupIconOption = (group) => {
 const getGroupPhotoUri = (group) => {
   const photoUrl = group?.photoUrl || group?.PhotoUrl;
   if (!photoUrl) return null;
-  return photoUrl.startsWith('http') ? photoUrl : `${API_BASE_URL}${photoUrl}`;
+  return resolveApiUrl(photoUrl);
 };
 
 export default function AddExpenseScreen({ route, navigation }) {
@@ -144,8 +143,7 @@ export default function AddExpenseScreen({ route, navigation }) {
     }
 
     try {
-      const res = await fetch(`${API}/users/${userId}/groups`);
-      const data = await res.json();
+      const data = await apiFetch(`/api/Split/users/${userId}/groups`);
       const groupList = Array.isArray(data) ? data : [];
       setGroups(groupList);
 
@@ -159,7 +157,7 @@ export default function AddExpenseScreen({ route, navigation }) {
       }
       setSelectedGroupId(nextGroupId ?? null);
     } catch (e) {
-      Alert.alert('Hata', 'Gruplar yüklenemedi');
+      Alert.alert('Hata', e.message || 'Gruplar yüklenemedi');
     }
   };
 
@@ -210,31 +208,26 @@ export default function AddExpenseScreen({ route, navigation }) {
       return;
     }
     try {
-      const res = await fetch(`${API}/groups/${selectedGroupId}/expenses`, {
+      await apiFetch(`/api/Split/groups/${selectedGroupId}/expenses`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           amount: parseFloat(amount.replace(',', '.')),
           currency: currencyCode,
           category: category.trim(),
           description: description.trim() || null,
-          userId: user?.id ?? user?.Id ?? user?.userId,
-        }),
+        },
+        errorMessage: 'Harcama eklenemedi',
       });
-      if (res.ok) {
-        setSuccessExpense({
-          amount,
-          currencySymbol: selectedCurrency?.symbol,
-          category,
-          groupId: selectedGroupId,
-          groupName: selectedGroup?.name || 'Grup',
-        });
-        setShowSuccessModal(true);
-      } else {
-        Alert.alert('Hata', 'Harcama eklenemedi');
-      }
+      setSuccessExpense({
+        amount,
+        currencySymbol: selectedCurrency?.symbol,
+        category,
+        groupId: selectedGroupId,
+        groupName: selectedGroup?.name || 'Grup',
+      });
+      setShowSuccessModal(true);
     } catch (e) {
-      Alert.alert('Hata', 'Sunucuya bağlanılamadı');
+      Alert.alert('Hata', e.message || 'Harcama eklenemedi');
     }
   };
 
