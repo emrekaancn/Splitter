@@ -1,0 +1,1062 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  View, Text, FlatList, TouchableOpacity, StyleSheet,
+  Alert, ActivityIndicator, RefreshControl, Modal, ScrollView
+} from 'react-native';
+import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SPLIT_API_URL } from '../api/config';
+import { FRIENDS_API_URL } from '../api/config';
+import { useAuth } from '../contexts/AuthContext';
+import { theme } from '../theme.js';
+
+const API = SPLIT_API_URL;
+const EXPENSE_CATEGORY_ICONS = [
+  { match: ['araba', 'taksi', 'otobüs', 'metro', 'tren', 'uçak', 'yakıt', 'otopark', 'ulaşım'], icon: 'navigation', color: '#22d3ee' },
+  { match: ['kira', 'fatura', 'tamir', 'mobilya', 'temizlik', 'aidat', 'bahçe', 'home'], icon: 'home', color: '#f59e0b' },
+  { match: ['yemek', 'market', 'içecek', 'kahve', 'tatlı', 'atıştırmalık', 'yiyecek'], icon: 'silverware-fork-knife', iconSet: 'MaterialCommunityIcons', color: '#10b981' },
+  { match: ['otel', 'airbnb', 'hostel', 'kamp', 'resort', 'konaklama'], icon: 'map-pin', color: '#818cf8' },
+  { match: ['sinema', 'konser', 'bar', 'oyun', 'spor etkinliği', 'müze', 'eğlence'], icon: 'music', color: '#ec4899' },
+  { match: ['giyim', 'elektronik', 'hediye', 'kozmetik', 'ev eşyası', 'aksesuar', 'alışveriş'], icon: 'shopping-bag', color: '#f97316' },
+  { match: ['doktor', 'ilaç', 'diş', 'terapi', 'spor salonu', 'sigorta', 'sağlık'], icon: 'activity', color: '#ef4444' },
+  { match: ['kurs', 'kitap', 'okul', 'online eğitim', 'sertifika', 'eğitim'], icon: 'edit-3', color: '#a855f7' },
+  { match: ['ofis', 'toplantı', 'yazılım', 'ekipman', 'kargo', 'iş'], icon: 'briefcase', color: '#3b82f6' },
+  { match: ['bakım', 'kuaför', 'hobi', 'abonelik', 'bağış', 'kişisel'], icon: 'user', color: '#eab308' },
+  { match: ['banka ücreti', 'vergi', 'komisyon', 'borç', 'yatırım', 'finans'], icon: 'credit-card', color: '#14b8a6' },
+];
+
+const getExpenseCategoryIcon = (category = '') => {
+  const normalized = category.toLocaleLowerCase('tr-TR');
+  return EXPENSE_CATEGORY_ICONS.find(item =>
+    item.match.some(keyword => normalized.includes(keyword))
+  ) || { icon: 'file-text', color: theme.accent };
+};
+
+const ExpenseCategoryIcon = ({ categoryIcon }) => {
+  if (categoryIcon.iconSet === 'MaterialCommunityIcons') {
+    return <MaterialCommunityIcons name={categoryIcon.icon} size={18} color={categoryIcon.color} />;
+  }
+
+  return <Feather name={categoryIcon.icon} size={18} color={categoryIcon.color} />;
+};
+
+const BadgeIcon = ({ badge, size = 18 }) => {
+  const iconName = badge.icon || 'award';
+  const iconColor = badge.color || theme.accent;
+
+  if (badge.iconSet === 'MaterialCommunityIcons') {
+    return <MaterialCommunityIcons name={iconName} size={size} color={iconColor} />;
+  }
+
+  return <Feather name={iconName} size={size} color={iconColor} />;
+};
+
+export default function GroupDetailScreen({ route, navigation }) {
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const { groupId, groupName } = route.params;
+  const [expenses, setExpenses] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [friends, setFriends] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [deletingExpenseId, setDeletingExpenseId] = useState(null);
+  const [memberModalVisible, setMemberModalVisible] = useState(false);
+  const [addingMemberId, setAddingMemberId] = useState(null);
+  const [weeklyBadges, setWeeklyBadges] = useState([]);
+  const [expenseToDelete, setExpenseToDelete] = useState(null);
+  const userId = user?.id ?? user?.Id ?? user?.userId;
+
+  useEffect(() => {
+    loadData();
+  }, [groupId, userId]);
+
+  const totalAmount = useMemo(() => {
+    return expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  }, [expenses]);
+
+  const loadData = async () => {
+    try {
+      await Promise.all([fetchExpenses(), fetchUsers(), fetchFriends(), fetchWeeklyBadges()]);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  const fetchExpenses = async () => {
+    try {
+      const res = await fetch(`${API}/groups/${groupId}/expenses`);
+      const data = await res.json();
+      setExpenses(Array.isArray(data) ? data : []);
+    } catch (e) {
+      Alert.alert('Hata', 'Harcamalar yüklenemedi');
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const res = await fetch(`${API}/groups/${groupId}/members`);
+      const data = await res.json();
+      setUsers(Array.isArray(data) ? data : []);
+    } catch (e) {
+      Alert.alert('Hata', 'Kullanıcılar yüklenemedi');
+    }
+  };
+
+  const fetchFriends = async () => {
+    if (!userId) {
+      setFriends([]);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${FRIENDS_API_URL}/list/${userId}`);
+      const data = await res.json();
+      setFriends(Array.isArray(data) ? data : []);
+    } catch (e) {
+      console.log('Friends load error:', e);
+    }
+  };
+
+  const fetchWeeklyBadges = async () => {
+    try {
+      const res = await fetch(`${API}/groups/${groupId}/weekly-badges`);
+      const data = await res.json();
+      setWeeklyBadges(Array.isArray(data?.badges) ? data.badges : []);
+    } catch (e) {
+      console.log('Weekly badges load error:', e);
+      setWeeklyBadges([]);
+    }
+  };
+
+  const isCurrentUserAdmin = users.some(member => member.id === userId && member.isAdmin);
+  const addableFriends = friends.filter(friend => !users.some(member => member.id === friend.id));
+
+  const openMemberModal = () => {
+    fetchUsers();
+    fetchFriends();
+    setMemberModalVisible(true);
+  };
+
+  const addFriendToGroup = async (friend) => {
+    if (!userId) {
+      Alert.alert('Hata', 'Kullanıcı girişi gerekli');
+      return;
+    }
+
+    setAddingMemberId(friend.id);
+    try {
+      const response = await fetch(`${API}/groups/${groupId}/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: friend.id,
+          addedById: userId,
+        }),
+      });
+
+      if (!response.ok) {
+        const message = await readResponseMessage(response, 'Arkadaş gruba eklenemedi');
+        Alert.alert('Hata', message);
+        return;
+      }
+
+      await fetchUsers();
+      Alert.alert('Başarılı', `${friend.name || friend.username} gruba eklendi.`);
+    } catch (e) {
+      Alert.alert('Hata', 'Arkadaş gruba eklenemedi');
+    } finally {
+      setAddingMemberId(null);
+    }
+  };
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
+
+  const deleteExpense = async (expenseId) => {
+    if (!expenseId) {
+      Alert.alert('Hata', 'Harcama ID bulunamadı');
+      return;
+    }
+
+    setExpenseToDelete(expenseId);
+  };
+
+  const confirmDeleteExpense = async () => {
+    if (!expenseToDelete) return;
+
+    setDeletingExpenseId(expenseToDelete);
+    try {
+      const deleteUrl = `${API}/groups/${groupId}/expenses/${expenseToDelete}`;
+      console.log('Deleting expense:', deleteUrl);
+
+      const response = await fetch(deleteUrl, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        const message = await readResponseMessage(response, 'Harcama silinemedi');
+        Alert.alert('Hata', message);
+        return;
+      }
+
+      setExpenses(current =>
+        current.filter(expense => (expense.id ?? expense.Id) !== expenseToDelete)
+      );
+      setExpenseToDelete(null);
+      await Promise.all([fetchExpenses(), fetchWeeklyBadges()]);
+    } catch (e) {
+      console.log('Delete expense error:', e);
+      Alert.alert('Hata', 'Harcama silinemedi');
+    } finally {
+      setDeletingExpenseId(null);
+    }
+  };
+
+  const renderExpense = ({ item }) => {
+    const user = users.find(u => u.id === item.userId);
+    const amount = Number(item.amount || 0);
+    const categoryIcon = getExpenseCategoryIcon(item.category);
+    const expenseId = item.id ?? item.Id;
+
+    return (
+      <View style={styles.expenseCard}>
+        <View style={[
+          styles.expenseIcon,
+          {
+            backgroundColor: categoryIcon.color + '18',
+            borderColor: categoryIcon.color + '44',
+          }
+        ]}>
+          <ExpenseCategoryIcon categoryIcon={categoryIcon} />
+        </View>
+
+        <View style={styles.expenseInfo}>
+          <Text style={styles.expenseTitle} numberOfLines={1}>{item.category}</Text>
+          <Text style={styles.expenseMeta} numberOfLines={1}>
+            {user?.name ?? 'Bilinmiyor'}{item.description ? ` • ${item.description}` : ''}
+          </Text>
+        </View>
+
+        <View style={styles.expenseRight}>
+          <Text style={styles.expenseAmount}>{amount.toFixed(2)} ₺</Text>
+          <TouchableOpacity
+            style={styles.deleteButton}
+            onPress={() => deleteExpense(expenseId)}
+            disabled={deletingExpenseId === expenseId}
+            activeOpacity={0.72}
+          >
+            {deletingExpenseId === expenseId ? (
+              <ActivityIndicator size="small" color={theme.red} />
+            ) : (
+              <Feather name="trash-2" size={15} color={theme.red} />
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.container}>
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <TouchableOpacity style={styles.headerButton} onPress={() => navigation.goBack()}>
+          <Feather name="chevron-left" size={24} color={theme.text} />
+        </TouchableOpacity>
+        <View style={styles.headerCopy}>
+          <Text style={styles.eyebrow}>GROUP DETAIL</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>{groupName}</Text>
+        </View>
+      </View>
+
+      <FlatList
+        data={expenses}
+        keyExtractor={(item) => String(item.id ?? item.Id)}
+        renderItem={renderExpense}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={
+          <>
+            <LinearGradient
+              colors={['#063826', '#0b4c36', '#00a86b']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.summaryCard}
+            >
+              <Text style={styles.summaryLabel}>Toplam Harcama</Text>
+              <Text style={styles.summaryAmount}>{totalAmount.toFixed(2)} ₺</Text>
+              <View style={styles.summaryFooter}>
+                <View style={styles.summaryPill}>
+                  <Feather name="file-text" size={13} color="#fff" />
+                  <Text style={styles.summaryPillText}>{expenses.length} harcama</Text>
+                </View>
+              </View>
+            </LinearGradient>
+
+            <View style={styles.actionRow}>
+              <TouchableOpacity
+                style={styles.primaryAction}
+                activeOpacity={0.82}
+                onPress={() => navigation.navigate('AddExpense', { groupId })}
+              >
+                <Feather name="plus" size={18} color="#063826" />
+                <Text style={styles.primaryActionText}>Harcama Ekle</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.secondaryAction}
+                activeOpacity={0.82}
+                onPress={() => navigation.navigate('Transfers', { groupId })}
+              >
+                <Feather name="repeat" size={18} color={theme.accent} />
+                <Text style={styles.secondaryActionText}>Ödemeler</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.memberPanel}>
+              <View style={styles.memberPanelHeader}>
+                <View>
+                  <Text style={styles.memberPanelTitle}>Üyeler</Text>
+                  <Text style={styles.memberPanelSub}>{users.length} kişi bu grupta</Text>
+                </View>
+                {isCurrentUserAdmin && (
+                  <TouchableOpacity style={styles.memberAddButton} activeOpacity={0.78} onPress={openMemberModal}>
+                    <Feather name="user-plus" size={16} color="#07110d" />
+                    <Text style={styles.memberAddButtonText}>Arkadaş ekle</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.memberChips}>
+                {users.map(member => (
+                  <View key={member.id} style={[styles.memberChip, member.isAdmin && styles.memberChipAdmin]}>
+                    <Text style={styles.memberChipText}>{member.name || member.username}</Text>
+                    {member.isAdmin && <Text style={styles.memberAdminText}>Yönetici</Text>}
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+
+            <View style={styles.badgePanel}>
+              <View style={styles.badgePanelHeader}>
+                <View>
+                  <Text style={styles.badgePanelTitle}>Haftanın Rozetleri</Text>
+                  <Text style={styles.badgePanelSub}>Bu haftaki grup davranışlarına göre</Text>
+                </View>
+                <Feather name="award" size={20} color={theme.accent} />
+              </View>
+              {weeklyBadges.length === 0 ? (
+                <View style={styles.badgeEmpty}>
+                  <Text style={styles.badgeEmptyText}>Bu hafta rozet vermek için henüz harcama yok</Text>
+                </View>
+              ) : (
+                <View style={styles.badgeGrid}>
+                  {weeklyBadges.map((badge) => {
+                    const recipients = badge.recipients || [];
+                    const recipientNames = recipients
+                      .map(recipient => recipient.name || recipient.username)
+                      .filter(Boolean)
+                      .join(', ');
+
+                    return (
+                      <View key={badge.key} style={styles.weeklyBadgeCard}>
+                        <View style={[
+                          styles.weeklyBadgeIcon,
+                          {
+                            backgroundColor: `${badge.color || theme.accent}22`,
+                            borderColor: `${badge.color || theme.accent}55`,
+                          }
+                        ]}>
+                          <BadgeIcon badge={badge} />
+                        </View>
+                        <Text style={styles.weeklyBadgeTitle}>{badge.title}</Text>
+                        <Text style={styles.weeklyBadgeRecipient} numberOfLines={1}>
+                          {recipientNames || 'Henüz yok'}
+                        </Text>
+                        <Text style={styles.weeklyBadgeAmount}>
+                          ₺{Number(badge.amount || 0).toFixed(2)}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Harcamalar</Text>
+              <Text style={styles.sectionCount}>{expenses.length}</Text>
+            </View>
+          </>
+        }
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator size="large" color={theme.accent} />
+              <Text style={styles.loadingText}>Harcamalar yükleniyor...</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyCard}>
+              <View style={styles.emptyIcon}>
+                <Feather name="file-plus" size={28} color={theme.accent} />
+              </View>
+              <Text style={styles.emptyTitle}>Henüz harcama yok</Text>
+              <Text style={styles.emptySub}>Bu gruba ilk harcamayı ekleyerek hesabı başlat.</Text>
+            </View>
+          )
+        }
+      />
+
+      <Modal
+        visible={memberModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMemberModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.memberModal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Gruba arkadaş ekle</Text>
+              <TouchableOpacity onPress={() => setMemberModalVisible(false)}>
+                <Feather name="x" size={20} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+            {addableFriends.length === 0 ? (
+              <View style={styles.modalState}>
+                <Feather name="users" size={26} color={theme.textDim} />
+                <Text style={styles.modalStateText}>Eklenebilecek arkadaş yok</Text>
+              </View>
+            ) : (
+              <ScrollView style={styles.memberModalScroll}>
+                {addableFriends.map(friend => (
+                  <View key={friend.id} style={styles.friendRow}>
+                    <View style={styles.friendAvatar}>
+                      <Text style={styles.friendAvatarText}>
+                        {(friend.name || friend.username || '?').charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.friendInfo}>
+                      <Text style={styles.friendName}>{friend.name || friend.username}</Text>
+                      <Text style={styles.friendUsername}>@{friend.username}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.friendAddButton}
+                      activeOpacity={0.78}
+                      disabled={addingMemberId === friend.id}
+                      onPress={() => addFriendToGroup(friend)}
+                    >
+                      {addingMemberId === friend.id ? (
+                        <ActivityIndicator size="small" color="#07110d" />
+                      ) : (
+                        <Feather name="plus" size={17} color="#07110d" />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={expenseToDelete !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setExpenseToDelete(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.deleteConfirmModal}>
+            <View style={styles.deleteConfirmIcon}>
+              <Feather name="trash-2" size={22} color={theme.red} />
+            </View>
+            <Text style={styles.deleteConfirmTitle}>Harcamayı sil?</Text>
+            <Text style={styles.deleteConfirmText}>
+              Bu harcamayı silmek istediğinizden emin misiniz?
+            </Text>
+            <View style={styles.deleteConfirmActions}>
+              <TouchableOpacity
+                style={styles.deleteCancelButton}
+                activeOpacity={0.78}
+                onPress={() => setExpenseToDelete(null)}
+                disabled={deletingExpenseId !== null}
+              >
+                <Text style={styles.deleteCancelText}>İptal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.deleteAcceptButton}
+                activeOpacity={0.78}
+                onPress={confirmDeleteExpense}
+                disabled={deletingExpenseId !== null}
+              >
+                {deletingExpenseId !== null ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.deleteAcceptText}>Evet</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+async function readResponseMessage(response, fallback) {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (contentType.includes('application/json')) {
+    const data = await response.json();
+    return data.error || data.message || fallback;
+  }
+  const text = await response.text();
+  return text || fallback;
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.bg,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    backgroundColor: theme.bg,
+  },
+  headerButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrow: {
+    color: theme.accent,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.3,
+  },
+  headerTitle: {
+    color: theme.text,
+    fontSize: 24,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  content: {
+    paddingHorizontal: 18,
+    paddingBottom: 34,
+  },
+  summaryCard: {
+    borderRadius: 24,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    marginBottom: 14,
+  },
+  summaryLabel: {
+    color: 'rgba(255,255,255,0.72)',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  summaryAmount: {
+    color: '#fff',
+    fontSize: 34,
+    fontWeight: '900',
+    marginTop: 6,
+  },
+  summaryFooter: {
+    flexDirection: 'row',
+    marginTop: 16,
+  },
+  summaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+  },
+  summaryPillText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 22,
+  },
+  primaryAction: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryActionText: {
+    color: '#063826',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  secondaryAction: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 18,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryActionText: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  memberPanel: {
+    backgroundColor: '#141414',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#303030',
+    padding: 14,
+    marginBottom: 18,
+  },
+  memberPanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 12,
+  },
+  memberPanelTitle: {
+    color: theme.text,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  memberPanelSub: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  memberAddButton: {
+    minHeight: 36,
+    borderRadius: 18,
+    backgroundColor: theme.accent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  memberAddButtonText: {
+    color: '#07110d',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  memberChips: {
+    gap: 8,
+    paddingRight: 6,
+  },
+  memberChip: {
+    minHeight: 34,
+    borderRadius: 17,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  memberChipAdmin: {
+    backgroundColor: theme.accentDim,
+    borderColor: theme.accent + '55',
+  },
+  memberChipText: {
+    color: theme.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  memberAdminText: {
+    color: theme.accent,
+    fontSize: 9,
+    fontWeight: '900',
+    marginTop: 1,
+  },
+  badgePanel: {
+    backgroundColor: '#141414',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#303030',
+    padding: 14,
+    marginBottom: 18,
+  },
+  badgePanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  badgePanelTitle: {
+    color: theme.text,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  badgePanelSub: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  badgeGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  weeklyBadgeCard: {
+    flex: 1,
+    minHeight: 132,
+    borderRadius: 18,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 12,
+  },
+  weeklyBadgeIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  weeklyBadgeTitle: {
+    color: theme.text,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  weeklyBadgeRecipient: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 5,
+  },
+  weeklyBadgeAmount: {
+    color: theme.accent,
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 8,
+  },
+  badgeEmpty: {
+    minHeight: 62,
+    borderRadius: 16,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  badgeEmptyText: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  sectionTitle: {
+    color: theme.text,
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  sectionCount: {
+    color: theme.accent,
+    fontSize: 13,
+    fontWeight: '900',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: theme.accent + '18',
+    overflow: 'hidden',
+  },
+  expenseCard: {
+    minHeight: 76,
+    backgroundColor: theme.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: theme.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    marginBottom: 10,
+  },
+  expenseIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    backgroundColor: theme.accent + '18',
+    borderWidth: 1,
+    borderColor: theme.accent + '33',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  expenseInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  expenseTitle: {
+    color: theme.text,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  expenseMeta: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  expenseRight: {
+    alignItems: 'flex-end',
+    marginLeft: 10,
+  },
+  expenseAmount: {
+    color: theme.accent,
+    fontSize: 15,
+    fontWeight: '900',
+    marginBottom: 8,
+  },
+  deleteButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: theme.redGlow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingState: {
+    alignItems: 'center',
+    paddingVertical: 48,
+  },
+  loadingText: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 12,
+  },
+  emptyCard: {
+    minHeight: 200,
+    backgroundColor: theme.card,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  emptyIcon: {
+    width: 66,
+    height: 66,
+    borderRadius: 22,
+    backgroundColor: theme.accent + '18',
+    borderWidth: 1,
+    borderColor: theme.accent + '33',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyTitle: {
+    color: theme.text,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  emptySub: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 8,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  memberModal: {
+    width: '100%',
+    maxWidth: 420,
+    maxHeight: '72%',
+    borderRadius: 22,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modalTitle: {
+    color: theme.text,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  modalState: {
+    minHeight: 130,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  modalStateText: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  memberModalScroll: {
+    maxHeight: 420,
+  },
+  friendRow: {
+    minHeight: 64,
+    borderRadius: 17,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    marginBottom: 10,
+  },
+  friendAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: theme.accent + '22',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  friendAvatarText: {
+    color: theme.accent,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  friendInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  friendName: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  friendUsername: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  friendAddButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: theme.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteConfirmModal: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 24,
+    backgroundColor: '#141414',
+    borderWidth: 1,
+    borderColor: '#343434',
+    padding: 20,
+    alignItems: 'center',
+  },
+  deleteConfirmIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: theme.redGlow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  deleteConfirmTitle: {
+    color: theme.text,
+    fontSize: 19,
+    fontWeight: '900',
+  },
+  deleteConfirmText: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  deleteConfirmActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+    width: '100%',
+  },
+  deleteCancelButton: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 16,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteCancelText: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  deleteAcceptButton: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 16,
+    backgroundColor: '#991b1b',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteAcceptText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+});

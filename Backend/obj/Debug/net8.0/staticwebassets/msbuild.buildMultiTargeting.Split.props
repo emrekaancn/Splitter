@@ -1,3 +1,0 @@
-﻿<Project>
-  <Import Project="../build/Split.props" />
-</Project>

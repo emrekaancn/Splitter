@@ -1,0 +1,31 @@
+
+# .NET
+**/bin/
+**/obj/
+**/publish/
+**/eb-publish/
+*.db
+*.db-shm
+*.db-wal
+*.zip
+
+# Node / Expo
+**/node_modules/
+**/.expo/
+**/dist/
+**/web-build/
+expo-env.d.ts
+
+# Local environment
+.env
+.env.*
+!.env.example
+.DS_Store
+**/.DS_Store
+
+# Artıklar
+node_modules.bad-*/
+expo-cache-backup-*/
+_to_delete/
+**/wwwroot/uploads/
+* 2.*

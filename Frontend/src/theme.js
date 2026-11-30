@@ -1,0 +1,31 @@
+export const theme = {
+  // Ana renkler — ikinci fotoğraftaki tonlar
+  bg: '#1a1a1a',
+  surface: '#111111',
+  card: '#1e1e1e',
+  border: '#2a2a2a',
+
+  // Yeşil accent — ikinci fotoğraftaki canlı yeşil
+  accent: '#00c17c',
+  accentDark: '#00a067',
+  accentGlow: 'rgba(0, 193, 124, 0.15)',
+  accentDim: 'rgba(0, 193, 124, 0.08)',
+  accentBg: '#0d1f18',
+
+  // Yardımcı renkler
+  green: '#00c17c',
+  greenGlow: 'rgba(0, 193, 124, 0.15)',
+  red: '#ff5c87',
+  redGlow: 'rgba(255, 92, 135, 0.12)',
+  amber: '#ffb347',
+
+  // Text
+  text: '#ffffff',
+  textSub: '#888888',
+  textDim: '#444444',
+
+  // Tab
+  tabBg: '#111111',
+  tabActive: '#00c17c',
+  tabInactive: '#444444',
+};
