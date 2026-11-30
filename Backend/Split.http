@@ -1,6 +1,228 @@
-@Split_HostAddress = http://localhost:5107
+@host = http://localhost:5107
+# Login yanıtındaki token'ı buraya yapıştır
+@token = BURAYA_TOKEN
+@userId = 1
+@groupId = 1
 
-GET {{Split_HostAddress}}/weatherforecast/
-Accept: application/json
+### ---------- Auth ----------
+
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "Deneme Kullanıcı",
+  "username": "deneme",
+  "email": "deneme@example.com",
+  "password": "Sifre123!"
+}
 
 ###
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "deneme@example.com",
+  "password": "Sifre123!"
+}
+
+###
+POST {{host}}/api/auth/change-password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "currentPassword": "Sifre123!",
+  "newPassword": "YeniSifre123!"
+}
+
+###
+PUT {{host}}/api/auth/user/{{userId}}/profile
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "username": "deneme",
+  "name": "Deneme Kullanıcı"
+}
+
+###
+PUT {{host}}/api/auth/user/{{userId}}/avatar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "avatarKey": "smiley-mint"
+}
+
+### ---------- Gruplar ----------
+
+POST {{host}}/api/Split/groups
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Kapadokya Gezisi",
+  "description": "group-icon:mountain",
+  "createdById": {{userId}},
+  "deadlineAt": null
+}
+
+###
+GET {{host}}/api/Split/users/{{userId}}/groups
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/Split/groups/{{groupId}}/members
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/Split/groups/{{groupId}}/members
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "userId": 2,
+  "addedById": {{userId}}
+}
+
+###
+POST {{host}}/api/Split/groups/{{groupId}}/photo
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "base64Image": "<base64>",
+  "mimeType": "image/jpeg"
+}
+
+###
+DELETE {{host}}/api/Split/groups/{{groupId}}
+Authorization: Bearer {{token}}
+
+### ---------- Harcamalar ----------
+
+POST {{host}}/api/Split/groups/{{groupId}}/expenses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "amount": 1250.50,
+  "category": "Yemek",
+  "description": "Akşam yemeği",
+  "userId": {{userId}},
+  "groupId": {{groupId}}
+}
+
+###
+GET {{host}}/api/Split/groups/{{groupId}}/expenses
+Authorization: Bearer {{token}}
+
+###
+DELETE {{host}}/api/Split/groups/{{groupId}}/expenses/1
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/expenses
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "amount": 300,
+  "category": "Ulaşım",
+  "description": "Taksi",
+  "userId": {{userId}},
+  "groupId": {{groupId}}
+}
+
+###
+GET {{host}}/api/expenses/group/{{groupId}}
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/expenses/user/{{userId}}/paid
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/expenses/user/{{userId}}/stats
+Authorization: Bearer {{token}}
+
+### ---------- Borç / transfer ----------
+
+GET {{host}}/api/Split/groups/{{groupId}}/calculate
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/Split/groups/{{groupId}}/balance/{{userId}}
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/Split/groups/{{groupId}}/transfers
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/Split/groups/{{groupId}}/transfers/mark-paid
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fromUserId": {{userId}},
+  "toUserId": 2,
+  "amount": 625.25
+}
+
+###
+GET {{host}}/api/transfers/user/{{userId}}
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/transfers/frequent/{{userId}}
+Authorization: Bearer {{token}}
+
+### ---------- Rozetler ----------
+
+GET {{host}}/api/Split/groups/{{groupId}}/weekly-badges
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/Split/users/{{userId}}/badges
+Authorization: Bearer {{token}}
+
+### ---------- Arkadaşlar ----------
+
+GET {{host}}/api/friends/search?query=den&currentUserId={{userId}}
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/friends/request
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "requesterId": {{userId}},
+  "addresseeId": 2
+}
+
+###
+GET {{host}}/api/friends/requests/{{userId}}
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/friends/accept/1
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/friends/reject/1
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/friends/list/{{userId}}
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/friends/status/{{userId}}/2
+Authorization: Bearer {{token}}
+
+### ---------- Aktivite ----------
+
+GET {{host}}/api/activity/user/{{userId}}?view=week
+Authorization: Bearer {{token}}

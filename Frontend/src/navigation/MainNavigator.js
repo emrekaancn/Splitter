@@ -9,7 +9,6 @@ import { Feather } from '../components/PhosphorIcon';
 
 import DashboardScreen from '../screens/DashboardScreen';
 import GroupsScreen from '../screens/GroupsScreen';
-import FriendsScreen from '../screens/FriendsScreen';
 import TransferScreen from '../screens/TransferScreen';
 import ActivityScreen from '../screens/ActivityScreen';
 import TransactionsScreen from '../screens/TransactionsScreen';
