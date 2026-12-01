@@ -67,7 +67,8 @@ Content-Type: application/json
 
 {
   "name": "Kapadokya Gezisi",
-  "description": "group-icon:mountain",
+  "description": "group-icon:travel",
+  "currency": "EUR",
   "deadlineAt": null
 }
 
@@ -104,6 +105,7 @@ Authorization: Bearer {{token}}
 
 ### ---------- Harcamalar ----------
 
+# Eşit bölüşüm, ödeyen ben, katılımcı verilmezse tüm üyeler
 POST {{host}}/api/Split/groups/{{groupId}}/expenses
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -115,27 +117,47 @@ Content-Type: application/json
 }
 
 ###
-GET {{host}}/api/Split/groups/{{groupId}}/expenses
-Authorization: Bearer {{token}}
-
-###
-DELETE {{host}}/api/Split/groups/{{groupId}}/expenses/1
-Authorization: Bearer {{token}}
-
-###
-POST {{host}}/api/expenses
+# Ödeyen başka biri, seçili kişiler, bölüşüm türü: equal | exact | percentage | shares
+POST {{host}}/api/Split/groups/{{groupId}}/expenses
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "amount": 300,
-  "category": "Ulaşım",
-  "description": "Taksi",
-  "groupId": {{groupId}}
+  "category": "Otel",
+  "paidByUserId": 2,
+  "splitType": "shares",
+  "participants": [
+    { "userId": {{userId}}, "value": 2 },
+    { "userId": 2, "value": 1 }
+  ]
 }
 
 ###
-GET {{host}}/api/expenses/group/{{groupId}}
+GET {{host}}/api/Split/groups/{{groupId}}/expenses
+Authorization: Bearer {{token}}
+
+###
+GET {{host}}/api/Split/groups/{{groupId}}/expenses/1
+Authorization: Bearer {{token}}
+
+###
+PUT {{host}}/api/Split/groups/{{groupId}}/expenses/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "amount": 100,
+  "category": "Yemek",
+  "splitType": "exact",
+  "participants": [
+    { "userId": {{userId}}, "value": 60 },
+    { "userId": 2, "value": 40 }
+  ]
+}
+
+###
+DELETE {{host}}/api/Split/groups/{{groupId}}/expenses/1
 Authorization: Bearer {{token}}
 
 ###
@@ -146,9 +168,10 @@ Authorization: Bearer {{token}}
 GET {{host}}/api/expenses/user/{{userId}}/stats
 Authorization: Bearer {{token}}
 
-### ---------- Borç / transfer ----------
+### ---------- Bakiye / ödemeler ----------
 
-GET {{host}}/api/Split/groups/{{groupId}}/calculate
+# Üye bakiyeleri + borçları kapatan transfer önerileri
+GET {{host}}/api/Split/groups/{{groupId}}/balances
 Authorization: Bearer {{token}}
 
 ###
@@ -160,15 +183,33 @@ GET {{host}}/api/Split/groups/{{groupId}}/transfers
 Authorization: Bearer {{token}}
 
 ###
-POST {{host}}/api/Split/groups/{{groupId}}/transfers/mark-paid
+GET {{host}}/api/Split/groups/{{groupId}}/settlements?status=pending
+Authorization: Bearer {{token}}
+
+###
+# Borçlu kaydederse onay bekler; alacaklı kaydederse doğrudan onaylıdır. Kısmi tutar serbest.
+POST {{host}}/api/Split/groups/{{groupId}}/settlements
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
   "fromUserId": {{userId}},
   "toUserId": 2,
-  "amount": 625.25
+  "amount": 50,
+  "note": "Havale"
 }
+
+###
+POST {{host}}/api/Split/groups/{{groupId}}/settlements/1/confirm
+Authorization: Bearer {{token}}
+
+###
+POST {{host}}/api/Split/groups/{{groupId}}/settlements/1/reject
+Authorization: Bearer {{token}}
+
+###
+DELETE {{host}}/api/Split/groups/{{groupId}}/settlements/1
+Authorization: Bearer {{token}}
 
 ###
 GET {{host}}/api/transfers/user/{{userId}}

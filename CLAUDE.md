@@ -16,12 +16,14 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 
 ## Mimari
 **Backend** (`Backend/`, namespace `Split`): ASP.NET Core 8, EF Core 8 + PostgreSQL (Npgsql), JWT Bearer, BCrypt, Swagger. Port 5107, açılışta `Database.Migrate()`. Controller'lar şu an DbContext'i doğrudan kullanıyor; tek servis `Services/SplitSettlementService.cs` (borç hesabı) ve `GroupPhotoSafetyService`.
-- Modeller: User (Name, Username, Email, AvatarKey, PasswordHash, IBAN), Group (Name, Description, CreatedAt, DeadlineAt, PhotoUrl), GroupMember (PK GroupId+UserId, JoinedAt; admin = en erken katılan), Expense (Amount, Category, Description, Date, UserId=ödeyen, GroupId), Payment (FromUserId, ToUserId, Amount, IsPaid, PaidAt, ExpenseId?), Friendship (Pending/Accepted/Rejected/Blocked).
-- Controller'lar: `api/auth` (Auth), `api/Split` (Split: kullanıcı, grup, üye, harcama, borç hesabı, rozetler), `api/expenses`, `api/friends`, `api/transfers`, `api/activity`.
+- Modeller: User (Name, Username, Email, AvatarKey, PasswordHash, IBAN), Group (Name, Description, CreatedAt, DeadlineAt, PhotoUrl, Currency — grup başına tek para birimi), GroupMember (PK GroupId+UserId, JoinedAt; admin = en erken katılan), Expense (Amount, Category, Description, Date, PaidByUserId, CreatedByUserId?, SplitType: Equal/Exact/Percentage/Shares, GroupId), ExpenseShare (PK ExpenseId+UserId, ShareAmount, Value — payların toplamı = tutar), Settlement (GroupId, FromUserId, ToUserId, Amount, Status: Pending/Confirmed/Rejected, Note; harcamaya bağlı değil), Friendship (Pending/Accepted/Rejected/Blocked).
+- Borç motoru (saf, birim testli): `Services/Money.cs` (tek yuvarlama noktası, kuruş dağıtımı), `ExpenseSplitCalculator.cs` (bölüşüm), `BalanceCalculator.cs` (bakiye + transfer minimizasyonu); `GroupLedgerService` bunları DB'ye bağlar. Bakiye = ödediği − payı + gönderdiği onaylı settlement − aldığı onaylı settlement.
+- Controller'lar: `api/auth` (Auth), `api/Split` (Split: grup, üye, harcama CRUD, `balances`, rozetler), `api/Split/groups/{id}/settlements` (Settlements: ödedim → onay/ret/iptal), `api/expenses` (kullanıcı bazlı sorgular), `api/friends`, `api/transfers` (settlement geçmişi), `api/activity`.
 - Grup ikonu `Group.Description` içinde `group-icon:<key>` önekiyle saklanıyor.
 
 **Frontend** (`Frontend/`): Expo SDK 54, RN 0.81, React 19, React Navigation 7, AsyncStorage, `phosphor-react-native`, `expo-linear-gradient`. Stiller `StyleSheet` (Tailwind yok). Koyu tema + yeşil vurgu (`#00c17c`).
 - `App.js` → `AuthProvider` → `navigation/AuthNavigator` (Login/Register ↔ Main) → `navigation/MainNavigator` (Tab: Dashboard, Transfer, Activity, Transactions, Groups; Stack: GroupDetail, AddExpense, Transfers, Account, Settings, AddFriend).
+- Ortak sabit/yardımcılar: `src/constants/groupIcons.js`, `src/constants/currencies.js`, `src/utils/money.js` (`formatMoney`, `parseAmount`).
 - API adresi `src/api/config.js` (Expo host IP:5107, `EXPO_PUBLIC_API_HOST/PORT` ile ezilebilir).
 - `contexts/AuthContext.js`: token ve user AsyncStorage'da; `login/register/logout/updateUser`; açılışta `/api/auth/me` ile doğrular.
 - `src/api/client.js` → `apiFetch(path, { method, body, auth, errorMessage })`: token'ı ekler, hata mesajını çözer (`ApiError`), 401'de logout. Doğrudan `fetch` kullanma. Şifre/e-posta kuralları `src/utils/validation.js` (backend `Security/PasswordPolicy.cs` ile aynı).
@@ -87,4 +89,6 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 ## Komutlar
 - JWT anahtarı (ilk kurulum, dev): `cd Backend && dotnet user-secrets set Jwt:Key "$(openssl rand -base64 48)"`. Canlıda `Jwt__Key` ortam değişkeni; CORS için `Cors__AllowedOrigins__0=...`.
 - Backend: `cd Backend && dotnet build` · `dotnet run` (PostgreSQL localhost:5432 gerekli) · migration: `dotnet ef migrations add <Ad>`.
+- Testler: `dotnet test Split.Tests` (kökte `Split.sln`).
+- DB yedeği (sunucu 17, Homebrew pg_dump 14 uyumsuz): `/Library/PostgreSQL/17/bin/pg_dump -h localhost -U postgres -Fc -d split -f db-backups/split-<tarih>.dump`.
 - Frontend: `cd Frontend && npm start` (Node 20–23; package.json script'leri `/opt/homebrew/opt/node@22` kullanıyor).

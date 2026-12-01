@@ -29,3 +29,6 @@ expo-cache-backup-*/
 _to_delete/
 **/wwwroot/uploads/
 * 2.*
+
+# Veritabanı yedekleri
+db-backups/

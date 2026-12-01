@@ -1,36 +1,48 @@
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Split.Models;
+
+public enum SplitType
+{
+    Equal,       // katılımcılar arasında eşit
+    Exact,       // her kişiye tutar olarak
+    Percentage,  // her kişiye yüzde olarak
+    Shares       // pay oranına göre (ör. 2:1:1)
+}
 
 public class Expense
 {
     public int Id { get; set; }
 
-    [Required]
     public decimal Amount { get; set; }
 
-    [Required]
     public string Category { get; set; } = string.Empty;
 
     public string? Description { get; set; }
 
     public DateTime Date { get; set; } = DateTime.UtcNow;
 
-    // Hangi kullanıcı ödedi
-    [Required]
-    public int UserId { get; set; }
+    public SplitType SplitType { get; set; } = SplitType.Equal;
+
+    // Harcamayı ödeyen
+    public int PaidByUserId { get; set; }
 
     [JsonIgnore]
-    public User? User { get; set; }
+    public User? PaidBy { get; set; }
 
-    // Hangi gruba ait
-    [Required]
+    // Harcamayı sisteme giren (eski kayıtlarda boş olabilir)
+    public int? CreatedByUserId { get; set; }
+
+    [JsonIgnore]
+    public User? CreatedBy { get; set; }
+
     public int GroupId { get; set; }
 
     [JsonIgnore]
     public Group? Group { get; set; }
 
-    [JsonIgnore]
-    public ICollection<Payment>? Payments { get; set; } = new List<Payment>();
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? UpdatedAt { get; set; }
+
+    public ICollection<ExpenseShare> Shares { get; set; } = new List<ExpenseShare>();
 }

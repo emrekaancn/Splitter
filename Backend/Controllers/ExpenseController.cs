@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Split.Data;
-using Split.Models;
-using Split.Services;
 
 namespace Split.Controllers;
 
+/// <summary>
+/// Kullanıcı bazlı harcama sorguları. Harcama ekleme/düzenleme api/Split/groups/{groupId}/expenses altındadır.
+/// </summary>
 [Route("api/expenses")]
 public class ExpenseController : ApiControllerBase
 {
@@ -16,41 +17,45 @@ public class ExpenseController : ApiControllerBase
         _context = context;
     }
 
+    // GET api/expenses/user/{userId}/paid — kullanıcının ödediği harcamalar
     [HttpGet("user/{userId}/paid")]
     public async Task<IActionResult> GetUserPaidExpenses(int userId)
     {
         if (!IsCurrentUser(userId)) return NotYourAccount();
 
         var expenses = await _context.Expenses
-            .Include(e => e.Group!)
-                .ThenInclude(g => g.Members)
-            .Where(e => e.UserId == userId && e.Group != null)
+            .Where(e => e.PaidByUserId == userId && e.Group != null)
             .OrderByDescending(e => e.Date)
             .Select(e => new
             {
                 id = e.Id,
+                groupId = e.GroupId,
                 description = e.Description ?? e.Category,
                 amount = e.Amount,
+                currency = e.Group!.Currency,
                 category = e.Category,
-                groupName = e.Group != null ? e.Group.Name : "",
+                groupName = e.Group.Name,
                 date = e.Date,
-                memberCount = e.Group != null ? e.Group.Members.Count : 0
+                memberCount = e.Group.Members.Count,
+                participantCount = e.Shares.Count
             })
             .ToListAsync();
 
         return Ok(expenses);
     }
 
+    // GET api/expenses/user/{userId}/stats — kullanıcının ödediği harcamaların özeti
     [HttpGet("user/{userId}/stats")]
     public async Task<IActionResult> GetUserExpenseStats(int userId)
     {
         if (!IsCurrentUser(userId)) return NotYourAccount();
 
-        var currentMonthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var now = DateTime.UtcNow;
+        var currentMonthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
         var userExpenses = await _context.Expenses
-            .Include(e => e.Group)
-            .Where(e => e.UserId == userId)
+            .Where(e => e.PaidByUserId == userId)
+            .Select(e => new { e.Amount, e.Category, e.Date, e.GroupId, GroupName = e.Group != null ? e.Group.Name : "" })
             .ToListAsync();
 
         var monthlyTotal = userExpenses
@@ -71,11 +76,10 @@ public class ExpenseController : ApiControllerBase
             .FirstOrDefault();
 
         var activeGroup = userExpenses
-            .Where(e => e.Group != null)
-            .GroupBy(e => new { e.GroupId, e.Group!.Name })
+            .GroupBy(e => new { e.GroupId, e.GroupName })
             .Select(group => new
             {
-                name = group.Key.Name,
+                name = group.Key.GroupName,
                 count = group.Count(),
                 total = group.Sum(e => e.Amount)
             })
@@ -91,79 +95,4 @@ public class ExpenseController : ApiControllerBase
             activeGroup
         });
     }
-
-    // POST api/expenses — ödeyen token'daki kullanıcıdır.
-    [HttpPost]
-    public async Task<IActionResult> CreateExpense([FromBody] CreateExpenseRequest request)
-    {
-        if (!await _context.IsGroupMemberAsync(request.GroupId, CurrentUserId))
-            return GroupNotFound();
-
-        if (request.Amount <= 0)
-            return BadRequestMessage("Tutar sıfırdan büyük olmalı");
-
-        if (string.IsNullOrWhiteSpace(request.Category))
-            return BadRequestMessage("Kategori zorunlu");
-
-        var expense = new Expense
-        {
-            Amount = request.Amount,
-            Category = request.Category.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-            UserId = CurrentUserId,
-            GroupId = request.GroupId,
-            Date = DateTime.UtcNow
-        };
-
-        _context.Expenses.Add(expense);
-        await _context.SaveChangesAsync();
-
-        var createdExpense = await _context.Expenses
-            .Where(e => e.Id == expense.Id)
-            .Select(e => new
-            {
-                id = e.Id,
-                amount = e.Amount,
-                category = e.Category,
-                description = e.Description,
-                groupName = e.Group != null ? e.Group.Name : "",
-                userName = e.User != null ? e.User.Name : "",
-                date = e.Date
-            })
-            .FirstAsync();
-
-        return Ok(createdExpense);
-    }
-
-    [HttpGet("group/{groupId}")]
-    public async Task<IActionResult> GetGroupExpenses(int groupId)
-    {
-        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
-            return GroupNotFound();
-
-        var expenses = await _context.Expenses
-            .Where(e => e.GroupId == groupId)
-            .OrderByDescending(e => e.Date)
-            .Select(e => new
-            {
-                id = e.Id,
-                amount = e.Amount,
-                category = e.Category,
-                description = e.Description,
-                groupName = e.Group != null ? e.Group.Name : "",
-                userName = e.User != null ? e.User.Name : "",
-                date = e.Date
-            })
-            .ToListAsync();
-
-        return Ok(expenses);
-    }
-}
-
-public class CreateExpenseRequest
-{
-    public decimal Amount { get; set; }
-    public string Category { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public int GroupId { get; set; }
 }

@@ -1,39 +1,61 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, Alert,
+  View, Text, ScrollView, StyleSheet, Alert, TextInput,
   ActivityIndicator, TouchableOpacity, RefreshControl, Modal
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Feather } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
+import { DEFAULT_CURRENCY } from '../constants/currencies';
+import { formatMoney, parseAmount, toAmountInput } from '../utils/money';
 
+const HISTORY_LIMIT = 20;
+
+const formatDate = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+};
 
 export default function TransfersScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { groupId } = route.params;
-  const [transfers, setTransfers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [paymentToConfirm, setPaymentToConfirm] = useState(null);
-  const [payingTransferKey, setPayingTransferKey] = useState(null);
   const userId = user?.id ?? user?.Id ?? user?.userId;
 
-  useEffect(() => {
-    fetchTransfers();
-  }, []);
+  const [ledger, setLedger] = useState(null);
+  const [settlements, setSettlements] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyKey, setBusyKey] = useState(null);
+  const [paymentDraft, setPaymentDraft] = useState(null); // { fromUserId, toUserId, fromName, toName, amountText, note, maxAmount }
 
-  const totalTransferAmount = useMemo(() => {
-    return transfers.reduce((sum, transfer) => sum + Number(transfer.amount || 0), 0);
-  }, [transfers]);
+  const currencyCode = ledger?.currency || DEFAULT_CURRENCY;
+  const money = (amount) => formatMoney(amount, currencyCode);
+  const nameOf = (id, fallback) => (id === userId ? 'Sen' : fallback);
 
-  const fetchTransfers = async () => {
+  const myBalance = Number(ledger?.members?.find(member => member.userId === userId)?.balance || 0);
+  const transfers = ledger?.transfers || [];
+  const pending = useMemo(() => settlements.filter(s => s.status === 'pending'), [settlements]);
+  const history = useMemo(
+    () => settlements.filter(s => s.status !== 'pending').slice(0, HISTORY_LIMIT),
+    [settlements]
+  );
+  const toRespond = pending.filter(s => s.canRespond);
+  const waitingOthers = pending.filter(s => !s.canRespond);
+
+  const loadData = async () => {
     try {
-      const data = await apiFetch(`/api/Split/groups/${groupId}/transfers`);
-      setTransfers(Array.isArray(data) ? data : []);
+      const [ledgerData, settlementData] = await Promise.all([
+        apiFetch(`/api/Split/groups/${groupId}/balances`),
+        apiFetch(`/api/Split/groups/${groupId}/settlements`),
+      ]);
+      setLedger(ledgerData);
+      setSettlements(Array.isArray(settlementData) ? settlementData : []);
     } catch (e) {
       Alert.alert('Hata', e.message || 'Ödemeler yüklenemedi');
     } finally {
@@ -42,106 +64,251 @@ export default function TransfersScreen({ route, navigation }) {
     }
   };
 
+  useFocusEffect(useCallback(() => {
+    loadData();
+  }, [groupId]));
+
   const onRefresh = () => {
     setRefreshing(true);
-    fetchTransfers();
+    loadData();
   };
 
-  const getTransferKey = (transfer) => (
-    `${transfer.fromUserId ?? transfer.FromUserId}-${transfer.toUserId ?? transfer.ToUserId}-${Number((transfer.amount ?? transfer.Amount) || 0).toFixed(2)}`
-  );
-
-  const openPaymentConfirm = (transfer) => {
-    setPaymentToConfirm(transfer);
+  // ── Ödeme kaydı (borçlu: "ödedim" → onay bekler; alacaklı: "aldım" → doğrudan onaylı)
+  const openPaymentDraft = (transfer) => {
+    const remaining = Math.max(Number(transfer.amount) - Number(transfer.pendingAmount || 0), 0);
+    setPaymentDraft({
+      fromUserId: transfer.fromUserId,
+      toUserId: transfer.toUserId,
+      fromName: transfer.from,
+      toName: transfer.to,
+      amountText: toAmountInput(remaining > 0 ? remaining : transfer.amount),
+      note: '',
+      maxAmount: Number(transfer.amount),
+    });
   };
 
-  const confirmPaymentDone = async () => {
-    if (!paymentToConfirm) return;
+  const submitPayment = async () => {
+    if (!paymentDraft) return;
+    const amount = parseAmount(paymentDraft.amountText);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert('Geçersiz tutar', 'Tutarı 125,50 biçiminde gir.');
+      return;
+    }
 
-    const fromUserId = paymentToConfirm.fromUserId ?? paymentToConfirm.FromUserId;
-    const toUserId = paymentToConfirm.toUserId ?? paymentToConfirm.ToUserId;
-    const amount = Number((paymentToConfirm.amount ?? paymentToConfirm.Amount) || 0);
-    const transferKey = getTransferKey(paymentToConfirm);
+    const submit = async () => {
+      setBusyKey('draft');
+      try {
+        await apiFetch(`/api/Split/groups/${groupId}/settlements`, {
+          method: 'POST',
+          body: {
+            fromUserId: paymentDraft.fromUserId,
+            toUserId: paymentDraft.toUserId,
+            amount,
+            note: paymentDraft.note.trim() || null,
+          },
+          errorMessage: 'Ödeme kaydedilemedi',
+        });
+        setPaymentDraft(null);
+        await loadData();
+      } catch (e) {
+        Alert.alert('Hata', e.message || 'Ödeme kaydedilemedi');
+      } finally {
+        setBusyKey(null);
+      }
+    };
 
-    setPayingTransferKey(transferKey);
+    if (amount > paymentDraft.maxAmount + 0.004) {
+      Alert.alert(
+        'Borçtan fazla',
+        `Önerilen tutar ${money(paymentDraft.maxAmount)}. Yine de ${money(amount)} kaydedilsin mi?`,
+        [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Kaydet', onPress: submit }]
+      );
+      return;
+    }
+
+    submit();
+  };
+
+  const respond = async (settlement, action) => {
+    const key = `${action}-${settlement.id}`;
+    setBusyKey(key);
     try {
-      await apiFetch(`/api/Split/groups/${groupId}/transfers/mark-paid`, {
-        method: 'POST',
-        body: { fromUserId, toUserId, amount },
-        errorMessage: 'Ödeme kapatılamadı',
-      });
-
-      setPaymentToConfirm(null);
-      setTransfers(current => current.filter(transfer => getTransferKey(transfer) !== transferKey));
-      fetchTransfers();
+      if (action === 'cancel') {
+        await apiFetch(`/api/Split/groups/${groupId}/settlements/${settlement.id}`, {
+          method: 'DELETE',
+          errorMessage: 'Ödeme iptal edilemedi',
+        });
+      } else {
+        await apiFetch(`/api/Split/groups/${groupId}/settlements/${settlement.id}/${action}`, {
+          method: 'POST',
+          errorMessage: action === 'confirm' ? 'Ödeme onaylanamadı' : 'Ödeme reddedilemedi',
+        });
+      }
+      await loadData();
     } catch (e) {
-      console.log('Confirm payment error:', e);
-      Alert.alert('Hata', e.message || 'Ödeme kapatılamadı');
+      Alert.alert('Hata', e.message || 'İşlem tamamlanamadı');
     } finally {
-      setPayingTransferKey(null);
+      setBusyKey(null);
     }
   };
 
-  const renderTransfer = ({ item }) => {
-    const amount = Number((item.amount ?? item.Amount) || 0);
-    const fromUserId = item.fromUserId ?? item.FromUserId;
-    const fromName = item.from ?? item.From ?? '';
-    const toName = item.to ?? item.To ?? '';
-    const transferKey = getTransferKey(item);
-    const canConfirmPayment = userId === fromUserId;
+  const confirmReject = (settlement) => {
+    Alert.alert(
+      'Ödemeyi reddet',
+      `${settlement.fromName} adlı kişinin ${money(settlement.amount)} ödemesini almadığını mı söylüyorsun?`,
+      [{ text: 'Vazgeç', style: 'cancel' }, { text: 'Reddet', style: 'destructive', onPress: () => respond(settlement, 'reject') }]
+    );
+  };
+
+  // ── Görünümler
+  const renderPerson = (name, role, isDebtor) => (
+    <View style={styles.personBlock}>
+      <View style={[styles.avatar, !isDebtor && styles.receiverAvatar]}>
+        <Text style={[styles.avatarText, !isDebtor && styles.receiverAvatarText]}>
+          {name?.[0]?.toLocaleUpperCase('tr-TR') || '?'}
+        </Text>
+      </View>
+      <Text style={styles.personName} numberOfLines={1}>{name}</Text>
+      <Text style={styles.personRole}>{role}</Text>
+    </View>
+  );
+
+  const renderTransfer = (transfer) => {
+    const key = `${transfer.fromUserId}-${transfer.toUserId}`;
+    const iAmDebtor = transfer.fromUserId === userId;
+    const iAmCreditor = transfer.toUserId === userId;
+    const pendingAmount = Number(transfer.pendingAmount || 0);
 
     return (
-      <View style={styles.transferCard}>
+      <View key={key} style={styles.card}>
         <View style={styles.transferFlow}>
-          <View style={styles.personBlock}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{fromName?.[0]?.toUpperCase() || '?'}</Text>
-            </View>
-            <Text style={styles.personName} numberOfLines={1}>{fromName}</Text>
-            <Text style={styles.personRole}>Ödeyecek</Text>
-          </View>
-
+          {renderPerson(nameOf(transfer.fromUserId, transfer.from), 'Ödeyecek', true)}
           <View style={styles.transferMiddle}>
             <View style={styles.arrowCircle}>
               <Feather name="arrow-right" size={18} color={theme.accent} />
             </View>
-            <Text style={styles.amount}>{amount.toFixed(2)} ₺</Text>
+            <Text style={styles.amount}>{money(transfer.amount)}</Text>
           </View>
-
-          <View style={styles.personBlock}>
-            <View style={[styles.avatar, styles.receiverAvatar]}>
-              <Text style={[styles.avatarText, styles.receiverAvatarText]}>{toName?.[0]?.toUpperCase() || '?'}</Text>
-            </View>
-            <Text style={styles.personName} numberOfLines={1}>{toName}</Text>
-            <Text style={styles.personRole}>Alacak</Text>
-          </View>
+          {renderPerson(nameOf(transfer.toUserId, transfer.to), 'Alacak', false)}
         </View>
 
-        {canConfirmPayment ? (
+        {pendingAmount > 0 && (
+          <View style={styles.infoPill}>
+            <Feather name="clock" size={13} color={theme.amber} />
+            <Text style={styles.infoPillText}>{money(pendingAmount)} onay bekliyor</Text>
+          </View>
+        )}
+
+        {iAmDebtor || iAmCreditor ? (
           <TouchableOpacity
-            style={styles.paymentDoneButton}
-            activeOpacity={0.78}
-            onPress={() => openPaymentConfirm(item)}
-            disabled={payingTransferKey === transferKey}
+            style={styles.primaryButton}
+            activeOpacity={0.8}
+            onPress={() => openPaymentDraft(transfer)}
           >
-            {payingTransferKey === transferKey ? (
-              <ActivityIndicator size="small" color="#07110d" />
-            ) : (
-              <>
-                <Feather name="check-circle" size={16} color="#07110d" />
-                <Text style={styles.paymentDoneText}>Ödeme yapıldı</Text>
-              </>
-            )}
+            <Feather name="check-circle" size={16} color={theme.onAccent} />
+            <Text style={styles.primaryButtonText}>{iAmDebtor ? 'Ödedim' : 'Ödeme aldım'}</Text>
           </TouchableOpacity>
         ) : (
-          <View style={styles.paymentWaitingPill}>
-            <Feather name="clock" size={14} color={theme.textSub} />
-            <Text style={styles.paymentWaitingText}>Borçlunun onayı bekleniyor</Text>
+          <View style={styles.mutedPill}>
+            <Feather name="users" size={14} color={theme.textSub} />
+            <Text style={styles.mutedPillText}>Bu ödeme diğer üyeler arasında</Text>
           </View>
         )}
       </View>
     );
   };
+
+  const renderPendingForMe = (settlement) => (
+    <View key={settlement.id} style={[styles.card, styles.pendingCard]}>
+      <Text style={styles.pendingTitle}>
+        {settlement.fromName} sana {money(settlement.amount)} ödediğini söylüyor
+      </Text>
+      {settlement.note ? <Text style={styles.pendingNote}>“{settlement.note}”</Text> : null}
+      <Text style={styles.pendingMeta}>{formatDate(settlement.createdAt)}</Text>
+      <View style={styles.actionRow}>
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          activeOpacity={0.8}
+          disabled={busyKey !== null}
+          onPress={() => confirmReject(settlement)}
+        >
+          {busyKey === `reject-${settlement.id}` ? (
+            <ActivityIndicator size="small" color={theme.red} />
+          ) : (
+            <Text style={styles.rejectText}>Reddet</Text>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.primaryButton, styles.flexButton]}
+          activeOpacity={0.8}
+          disabled={busyKey !== null}
+          onPress={() => respond(settlement, 'confirm')}
+        >
+          {busyKey === `confirm-${settlement.id}` ? (
+            <ActivityIndicator size="small" color={theme.onAccent} />
+          ) : (
+            <Text style={styles.primaryButtonText}>Onayla</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  const renderWaiting = (settlement) => (
+    <View key={settlement.id} style={styles.rowCard}>
+      <View style={styles.rowIcon}>
+        <Feather name="clock" size={16} color={theme.amber} />
+      </View>
+      <View style={styles.rowInfo}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
+          {nameOf(settlement.fromUserId, settlement.fromName)} → {nameOf(settlement.toUserId, settlement.toName)}
+        </Text>
+        <Text style={styles.rowMeta}>
+          {settlement.canCancel ? 'Alacaklının onayı bekleniyor' : 'Onay bekliyor'} · {formatDate(settlement.createdAt)}
+        </Text>
+      </View>
+      <View style={styles.rowRight}>
+        <Text style={styles.rowAmount}>{money(settlement.amount)}</Text>
+        {settlement.canCancel && (
+          <TouchableOpacity
+            disabled={busyKey !== null}
+            onPress={() => respond(settlement, 'cancel')}
+            activeOpacity={0.7}
+          >
+            {busyKey === `cancel-${settlement.id}` ? (
+              <ActivityIndicator size="small" color={theme.textSub} />
+            ) : (
+              <Text style={styles.cancelLink}>İptal et</Text>
+            )}
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+
+  const renderHistory = (settlement) => {
+    const rejected = settlement.status === 'rejected';
+    return (
+      <View key={settlement.id} style={[styles.rowCard, rejected && styles.rowCardMuted]}>
+        <View style={[styles.rowIcon, rejected && styles.rowIconRejected]}>
+          <Feather name={rejected ? 'x' : 'check'} size={16} color={rejected ? theme.red : theme.accent} />
+        </View>
+        <View style={styles.rowInfo}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {nameOf(settlement.fromUserId, settlement.fromName)} → {nameOf(settlement.toUserId, settlement.toName)}
+          </Text>
+          <Text style={styles.rowMeta}>
+            {rejected ? 'Reddedildi' : 'Onaylandı'} · {formatDate(settlement.confirmedAt || settlement.rejectedAt || settlement.createdAt)}
+          </Text>
+        </View>
+        <Text style={[styles.rowAmount, rejected && styles.rowAmountMuted]}>{money(settlement.amount)}</Text>
+      </View>
+    );
+  };
+
+  const balanceLabel = Math.abs(myBalance) < 0.005
+    ? 'Bu grupta hesabın kapalı'
+    : myBalance > 0 ? 'Bu gruptan alacağın' : 'Bu gruba borcun';
 
   return (
     <View style={styles.container}>
@@ -150,86 +317,143 @@ export default function TransfersScreen({ route, navigation }) {
           <Feather name="chevron-left" size={24} color={theme.text} />
         </TouchableOpacity>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>SETTLEMENTS</Text>
+          <Text style={styles.eyebrow}>HESAPLAŞMA</Text>
           <Text style={styles.headerTitle}>Ödemeler</Text>
         </View>
       </View>
 
-      <FlatList
-        data={transfers}
-        keyExtractor={(item) => getTransferKey(item)}
-        renderItem={renderTransfer}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      <ScrollView
         contentContainerStyle={styles.content}
-        ListHeaderComponent={
-          <LinearGradient
-            colors={['#063826', '#0b4c36', '#00a86b']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.summaryCard}
-          >
-            <Text style={styles.summaryLabel}>Dengeleme Özeti</Text>
-            <Text style={styles.summaryAmount}>{totalTransferAmount.toFixed(2)} ₺</Text>
-            <View style={styles.summaryFooter}>
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
+      >
+        <LinearGradient
+          colors={['#063826', '#0b4c36', '#00a86b']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.summaryCard}
+        >
+          <Text style={styles.summaryLabel}>{balanceLabel}</Text>
+          <Text style={styles.summaryAmount}>{money(Math.abs(myBalance))}</Text>
+          <View style={styles.summaryFooter}>
+            <View style={styles.summaryPill}>
+              <Feather name="repeat" size={13} color={theme.text} />
+              <Text style={styles.summaryPillText}>{transfers.length} açık ödeme</Text>
+            </View>
+            {pending.length > 0 && (
               <View style={styles.summaryPill}>
-                <Feather name="repeat" size={13} color="#fff" />
-                <Text style={styles.summaryPillText}>{transfers.length} ödeme</Text>
+                <Feather name="clock" size={13} color={theme.text} />
+                <Text style={styles.summaryPillText}>{pending.length} onay bekliyor</Text>
               </View>
-            </View>
-          </LinearGradient>
-        }
-        ListEmptyComponent={
-          loading ? (
-            <View style={styles.loadingState}>
-              <ActivityIndicator size="large" color={theme.accent} />
-              <Text style={styles.loadingText}>Ödemeler hesaplanıyor...</Text>
-            </View>
-          ) : (
-            <View style={styles.emptyCard}>
-              <View style={styles.emptyIcon}>
-                <Feather name="check-circle" size={34} color={theme.accent} />
+            )}
+          </View>
+        </LinearGradient>
+
+        {loading ? (
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="large" color={theme.accent} />
+            <Text style={styles.loadingText}>Ödemeler hesaplanıyor...</Text>
+          </View>
+        ) : (
+          <>
+            {toRespond.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>Onayını bekleyenler</Text>
+                {toRespond.map(renderPendingForMe)}
+              </>
+            )}
+
+            <Text style={styles.sectionTitle}>Önerilen ödemeler</Text>
+            {transfers.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIcon}>
+                  <Feather name="check-circle" size={30} color={theme.accent} />
+                </View>
+                <Text style={styles.emptyTitle}>Herkes ödeşti</Text>
+                <Text style={styles.emptySub}>Bu grupta yapılacak ödeme yok.</Text>
               </View>
-              <Text style={styles.emptyTitle}>Herkes eşit</Text>
-              <Text style={styles.emptySub}>Bu grup için yapılacak ödeme görünmüyor.</Text>
-            </View>
-          )
-        }
-      />
+            ) : (
+              transfers.map(renderTransfer)
+            )}
+
+            {waitingOthers.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>Onay bekleyen ödemeler</Text>
+                {waitingOthers.map(renderWaiting)}
+              </>
+            )}
+
+            {history.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>Geçmiş</Text>
+                {history.map(renderHistory)}
+              </>
+            )}
+          </>
+        )}
+      </ScrollView>
 
       <Modal
-        visible={paymentToConfirm !== null}
+        visible={paymentDraft !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setPaymentToConfirm(null)}
+        onRequestClose={() => setPaymentDraft(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.confirmModal}>
+          <View style={styles.modalCard}>
             <View style={styles.confirmIcon}>
-              <Feather name="check-circle" size={24} color={theme.accent} />
+              <Feather name="credit-card" size={22} color={theme.accent} />
             </View>
-            <Text style={styles.confirmTitle}>Ödeme yapıldı mı?</Text>
-            <Text style={styles.confirmText}>
-              Bu borcu kapatırsan ödeme listeden düşecek.
+            <Text style={styles.modalTitle}>
+              {paymentDraft?.fromUserId === userId ? 'Ödeme yaptım' : 'Ödeme aldım'}
             </Text>
-            <View style={styles.confirmActions}>
+            <Text style={styles.modalText}>
+              {paymentDraft?.fromUserId === userId
+                ? `${paymentDraft?.toName} onayladığında borcundan düşülecek. Kısmi ödeme yapabilirsin.`
+                : `${paymentDraft?.fromName} adlı kişiden aldığın tutar hemen bakiyeye yansır.`}
+            </Text>
+
+            <Text style={styles.inputLabel}>Tutar</Text>
+            <View style={styles.amountInputWrap}>
+              <TextInput
+                style={styles.amountInput}
+                keyboardType="decimal-pad"
+                value={paymentDraft?.amountText ?? ''}
+                onChangeText={(text) => setPaymentDraft(draft => ({ ...draft, amountText: text }))}
+                placeholder="0,00"
+                placeholderTextColor={theme.textDim}
+              />
+              <Text style={styles.amountSuffix}>{currencyCode}</Text>
+            </View>
+
+            <Text style={styles.inputLabel}>Not (isteğe bağlı)</Text>
+            <TextInput
+              style={styles.noteInput}
+              value={paymentDraft?.note ?? ''}
+              onChangeText={(text) => setPaymentDraft(draft => ({ ...draft, note: text }))}
+              placeholder="Ör. havale ile gönderildi"
+              placeholderTextColor={theme.textDim}
+              maxLength={200}
+            />
+
+            <View style={styles.actionRow}>
               <TouchableOpacity
-                style={styles.cancelButton}
-                activeOpacity={0.78}
-                onPress={() => setPaymentToConfirm(null)}
-                disabled={payingTransferKey !== null}
+                style={styles.secondaryButton}
+                activeOpacity={0.8}
+                onPress={() => setPaymentDraft(null)}
+                disabled={busyKey === 'draft'}
               >
-                <Text style={styles.cancelText}>İptal</Text>
+                <Text style={styles.secondaryButtonText}>Vazgeç</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.acceptButton}
-                activeOpacity={0.78}
-                onPress={confirmPaymentDone}
-                disabled={payingTransferKey !== null}
+                style={[styles.primaryButton, styles.flexButton]}
+                activeOpacity={0.8}
+                onPress={submitPayment}
+                disabled={busyKey === 'draft'}
               >
-                {payingTransferKey !== null ? (
-                  <ActivityIndicator size="small" color="#07110d" />
+                {busyKey === 'draft' ? (
+                  <ActivityIndicator size="small" color={theme.onAccent} />
                 ) : (
-                  <Text style={styles.acceptText}>Evet, yapıldı</Text>
+                  <Text style={styles.primaryButtonText}>Kaydet</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -287,7 +511,7 @@ const styles = StyleSheet.create({
     padding: 22,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
-    marginBottom: 18,
+    marginBottom: 8,
   },
   summaryLabel: {
     color: 'rgba(255,255,255,0.72)',
@@ -296,13 +520,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   summaryAmount: {
-    color: '#fff',
+    color: theme.text,
     fontSize: 34,
     fontWeight: '900',
     marginTop: 6,
   },
   summaryFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: 16,
   },
   summaryPill: {
@@ -315,17 +541,27 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   summaryPillText: {
-    color: '#fff',
+    color: theme.text,
     fontSize: 12,
     fontWeight: '800',
   },
-  transferCard: {
+  sectionTitle: {
+    color: theme.text,
+    fontSize: 16,
+    fontWeight: '900',
+    marginTop: 20,
+    marginBottom: 10,
+  },
+  card: {
     backgroundColor: theme.card,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: theme.border,
     padding: 16,
     marginBottom: 12,
+  },
+  pendingCard: {
+    borderColor: theme.amber + '66',
   },
   transferFlow: {
     flexDirection: 'row',
@@ -373,9 +609,9 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   transferMiddle: {
-    width: 108,
+    width: 118,
     alignItems: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
   },
   arrowCircle: {
     width: 38,
@@ -390,11 +626,27 @@ const styles = StyleSheet.create({
   },
   amount: {
     color: theme.accent,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
     textAlign: 'center',
   },
-  paymentDoneButton: {
+  infoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: theme.amber + '18',
+  },
+  infoPillText: {
+    color: theme.amber,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  primaryButton: {
     minHeight: 44,
     borderRadius: 16,
     backgroundColor: theme.accent,
@@ -403,13 +655,43 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     marginTop: 14,
+    paddingHorizontal: 16,
   },
-  paymentDoneText: {
-    color: '#07110d',
-    fontSize: 13,
+  primaryButtonText: {
+    color: theme.onAccent,
+    fontSize: 14,
     fontWeight: '900',
   },
-  paymentWaitingPill: {
+  flexButton: {
+    flex: 1,
+  },
+  secondaryButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 16,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+  },
+  secondaryButtonText: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  rejectText: {
+    color: theme.red,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+  },
+  mutedPill: {
     minHeight: 38,
     borderRadius: 15,
     backgroundColor: theme.surface,
@@ -422,10 +704,88 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingHorizontal: 12,
   },
-  paymentWaitingText: {
+  mutedPillText: {
     color: theme.textSub,
     fontSize: 12,
     fontWeight: '800',
+  },
+  pendingTitle: {
+    color: theme.text,
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 21,
+  },
+  pendingNote: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontStyle: 'italic',
+    marginTop: 6,
+  },
+  pendingMeta: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 6,
+  },
+  rowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 12,
+    marginBottom: 8,
+  },
+  rowCardMuted: {
+    opacity: 0.7,
+  },
+  rowIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: theme.accentGlow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  rowIconRejected: {
+    backgroundColor: theme.redGlow,
+  },
+  rowInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowTitle: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  rowMeta: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  rowRight: {
+    alignItems: 'flex-end',
+    marginLeft: 8,
+  },
+  rowAmount: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '900',
+    marginLeft: 8,
+  },
+  rowAmountMuted: {
+    color: theme.textSub,
+    textDecorationLine: 'line-through',
+  },
+  cancelLink: {
+    color: theme.red,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 4,
   },
   loadingState: {
     alignItems: 'center',
@@ -438,7 +798,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   emptyCard: {
-    minHeight: 220,
+    minHeight: 180,
     backgroundColor: theme.card,
     borderRadius: 22,
     borderWidth: 1,
@@ -448,19 +808,19 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   emptyIcon: {
-    width: 70,
-    height: 70,
-    borderRadius: 24,
+    width: 62,
+    height: 62,
+    borderRadius: 22,
     backgroundColor: theme.accent + '18',
     borderWidth: 1,
     borderColor: theme.accent + '33',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   emptyTitle: {
     color: theme.text,
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '900',
   },
   emptySub: {
@@ -469,7 +829,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
     lineHeight: 20,
-    marginTop: 8,
+    marginTop: 6,
   },
   modalBackdrop: {
     flex: 1,
@@ -478,72 +838,81 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 20,
   },
-  confirmModal: {
+  modalCard: {
     width: '100%',
-    maxWidth: 360,
+    maxWidth: 380,
     borderRadius: 24,
-    backgroundColor: '#141414',
+    backgroundColor: theme.card,
     borderWidth: 1,
-    borderColor: '#343434',
+    borderColor: theme.border,
     padding: 20,
     alignItems: 'center',
   },
   confirmIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: theme.accent + '18',
     borderWidth: 1,
     borderColor: theme.accent + '44',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  confirmTitle: {
+  modalTitle: {
     color: theme.text,
     fontSize: 19,
     fontWeight: '900',
   },
-  confirmText: {
+  modalText: {
     color: theme.textSub,
     fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 20,
+    fontWeight: '600',
+    lineHeight: 19,
     textAlign: 'center',
-    marginTop: 8,
+    marginTop: 6,
+    marginBottom: 6,
   },
-  confirmActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 18,
+  inputLabel: {
+    alignSelf: 'flex-start',
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 12,
+    marginBottom: 6,
+  },
+  amountInputWrap: {
     width: '100%',
-  },
-  cancelButton: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: theme.surface,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: theme.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 14,
   },
-  cancelText: {
+  amountInput: {
+    flex: 1,
+    color: theme.text,
+    fontSize: 22,
+    fontWeight: '900',
+    paddingVertical: 12,
+  },
+  amountSuffix: {
+    color: theme.accent,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  noteInput: {
+    width: '100%',
     color: theme.text,
     fontSize: 14,
-    fontWeight: '900',
-  },
-  acceptButton: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: 16,
-    backgroundColor: theme.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  acceptText: {
-    color: '#07110d',
-    fontSize: 14,
-    fontWeight: '900',
+    fontWeight: '600',
+    backgroundColor: theme.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
 });

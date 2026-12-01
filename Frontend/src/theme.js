@@ -11,6 +11,7 @@ export const theme = {
   accentGlow: 'rgba(0, 193, 124, 0.15)',
   accentDim: 'rgba(0, 193, 124, 0.08)',
   accentBg: '#0d1f18',
+  onAccent: '#07110d', // vurgu rengi zemin üzerindeki metin/ikon
 
   // Yardımcı renkler
   green: '#00c17c',

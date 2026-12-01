@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
   Alert, ActivityIndicator, RefreshControl, Modal, ScrollView
@@ -9,6 +10,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
+import { DEFAULT_CURRENCY } from '../constants/currencies';
+import { formatMoney } from '../utils/money';
 
 const EXPENSE_CATEGORY_ICONS = [
   { match: ['araba', 'taksi', 'otobüs', 'metro', 'tren', 'uçak', 'yakıt', 'otopark', 'ulaşım'], icon: 'navigation', color: '#22d3ee' },
@@ -64,11 +67,15 @@ export default function GroupDetailScreen({ route, navigation }) {
   const [addingMemberId, setAddingMemberId] = useState(null);
   const [weeklyBadges, setWeeklyBadges] = useState([]);
   const [expenseToDelete, setExpenseToDelete] = useState(null);
+  const [ledger, setLedger] = useState(null);
   const userId = user?.id ?? user?.Id ?? user?.userId;
+  const currencyCode = ledger?.currency || expenses[0]?.currency || DEFAULT_CURRENCY;
+  const myBalance = Number(ledger?.members?.find(member => member.userId === userId)?.balance || 0);
 
-  useEffect(() => {
+  // Ekran her odaklandığında (ör. harcama ekleyip/düzenleyip dönünce) yenile.
+  useFocusEffect(useCallback(() => {
     loadData();
-  }, [groupId, userId]);
+  }, [groupId, userId]));
 
   const totalAmount = useMemo(() => {
     return expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
@@ -76,7 +83,7 @@ export default function GroupDetailScreen({ route, navigation }) {
 
   const loadData = async () => {
     try {
-      await Promise.all([fetchExpenses(), fetchUsers(), fetchFriends(), fetchWeeklyBadges()]);
+      await Promise.all([fetchExpenses(), fetchUsers(), fetchFriends(), fetchWeeklyBadges(), fetchLedger()]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -89,6 +96,14 @@ export default function GroupDetailScreen({ route, navigation }) {
       setExpenses(Array.isArray(data) ? data : []);
     } catch (e) {
       Alert.alert('Hata', e.message || 'Harcamalar yüklenemedi');
+    }
+  };
+
+  const fetchLedger = async () => {
+    try {
+      setLedger(await apiFetch(`/api/Split/groups/${groupId}/balances`));
+    } catch (e) {
+      console.log('Ledger load error:', e);
     }
   };
 
@@ -185,7 +200,7 @@ export default function GroupDetailScreen({ route, navigation }) {
         current.filter(expense => (expense.id ?? expense.Id) !== expenseToDelete)
       );
       setExpenseToDelete(null);
-      await Promise.all([fetchExpenses(), fetchWeeklyBadges()]);
+      await Promise.all([fetchExpenses(), fetchWeeklyBadges(), fetchLedger()]);
     } catch (e) {
       console.log('Delete expense error:', e);
       Alert.alert('Hata', e.message || 'Harcama silinemedi');
@@ -194,14 +209,28 @@ export default function GroupDetailScreen({ route, navigation }) {
     }
   };
 
+  const canModifyExpense = (expense) =>
+    isCurrentUserAdmin || expense.createdByUserId === userId || expense.paidByUserId === userId;
+
+  const openExpenseEditor = (expenseId) => {
+    navigation.navigate('AddExpense', { groupId, expenseId });
+  };
+
   const renderExpense = ({ item }) => {
-    const user = users.find(u => u.id === item.userId);
-    const amount = Number(item.amount || 0);
     const categoryIcon = getExpenseCategoryIcon(item.category);
     const expenseId = item.id ?? item.Id;
+    const canModify = canModifyExpense(item);
+    const payerLabel = item.paidByUserId === userId ? 'Sen ödedin' : `${item.paidByName || 'Bilinmiyor'} ödedi`;
+    const myShare = Number(item.myShare || 0);
+    const participantCount = item.shares?.length ?? 0;
 
     return (
-      <View style={styles.expenseCard}>
+      <TouchableOpacity
+        style={styles.expenseCard}
+        activeOpacity={canModify ? 0.8 : 1}
+        disabled={!canModify}
+        onPress={() => openExpenseEditor(expenseId)}
+      >
         <View style={[
           styles.expenseIcon,
           {
@@ -215,26 +244,42 @@ export default function GroupDetailScreen({ route, navigation }) {
         <View style={styles.expenseInfo}>
           <Text style={styles.expenseTitle} numberOfLines={1}>{item.category}</Text>
           <Text style={styles.expenseMeta} numberOfLines={1}>
-            {user?.name ?? 'Bilinmiyor'}{item.description ? ` • ${item.description}` : ''}
+            {payerLabel}{item.description ? ` • ${item.description}` : ''}
+          </Text>
+          <Text style={styles.expenseShareText} numberOfLines={1}>
+            {myShare > 0
+              ? `Senin payın ${formatMoney(myShare, item.currency)} · ${participantCount} kişi`
+              : `Payın yok · ${participantCount} kişi`}
           </Text>
         </View>
 
         <View style={styles.expenseRight}>
-          <Text style={styles.expenseAmount}>{amount.toFixed(2)} ₺</Text>
-          <TouchableOpacity
-            style={styles.deleteButton}
-            onPress={() => deleteExpense(expenseId)}
-            disabled={deletingExpenseId === expenseId}
-            activeOpacity={0.72}
-          >
-            {deletingExpenseId === expenseId ? (
-              <ActivityIndicator size="small" color={theme.red} />
-            ) : (
-              <Feather name="trash-2" size={15} color={theme.red} />
-            )}
-          </TouchableOpacity>
+          <Text style={styles.expenseAmount}>{formatMoney(item.amount, item.currency)}</Text>
+          {canModify && (
+            <View style={styles.expenseActions}>
+              <TouchableOpacity
+                style={styles.editButton}
+                onPress={() => openExpenseEditor(expenseId)}
+                activeOpacity={0.72}
+              >
+                <Feather name="edit-3" size={14} color={theme.accent} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={() => deleteExpense(expenseId)}
+                disabled={deletingExpenseId === expenseId}
+                activeOpacity={0.72}
+              >
+                {deletingExpenseId === expenseId ? (
+                  <ActivityIndicator size="small" color={theme.red} />
+                ) : (
+                  <Feather name="trash-2" size={15} color={theme.red} />
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -245,7 +290,7 @@ export default function GroupDetailScreen({ route, navigation }) {
           <Feather name="chevron-left" size={24} color={theme.text} />
         </TouchableOpacity>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>GROUP DETAIL</Text>
+          <Text style={styles.eyebrow}>GRUP</Text>
           <Text style={styles.headerTitle} numberOfLines={1}>{groupName}</Text>
         </View>
       </View>
@@ -265,12 +310,24 @@ export default function GroupDetailScreen({ route, navigation }) {
               style={styles.summaryCard}
             >
               <Text style={styles.summaryLabel}>Toplam Harcama</Text>
-              <Text style={styles.summaryAmount}>{totalAmount.toFixed(2)} ₺</Text>
+              <Text style={styles.summaryAmount}>{formatMoney(totalAmount, currencyCode)}</Text>
               <View style={styles.summaryFooter}>
                 <View style={styles.summaryPill}>
-                  <Feather name="file-text" size={13} color="#fff" />
+                  <Feather name="file-text" size={13} color={theme.text} />
                   <Text style={styles.summaryPillText}>{expenses.length} harcama</Text>
                 </View>
+                {ledger && (
+                  <View style={styles.summaryPill}>
+                    <Feather name={myBalance >= 0 ? 'trending-up' : 'trending-down'} size={13} color={theme.text} />
+                    <Text style={styles.summaryPillText}>
+                      {Math.abs(myBalance) < 0.005
+                        ? 'Hesabın kapalı'
+                        : myBalance > 0
+                          ? `Alacağın ${formatMoney(myBalance, currencyCode)}`
+                          : `Borcun ${formatMoney(-myBalance, currencyCode)}`}
+                    </Text>
+                  </View>
+                )}
               </View>
             </LinearGradient>
 
@@ -354,7 +411,7 @@ export default function GroupDetailScreen({ route, navigation }) {
                           {recipientNames || 'Henüz yok'}
                         </Text>
                         <Text style={styles.weeklyBadgeAmount}>
-                          ₺{Number(badge.amount || 0).toFixed(2)}
+                          {formatMoney(badge.amount, currencyCode)}
                         </Text>
                       </View>
                     );
@@ -547,6 +604,8 @@ const styles = StyleSheet.create({
   },
   summaryFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: 16,
   },
   summaryPill: {
@@ -808,9 +867,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
+  expenseShareText: {
+    color: theme.accent,
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 3,
+  },
   expenseRight: {
     alignItems: 'flex-end',
     marginLeft: 10,
+  },
+  expenseActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  editButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: theme.accentGlow,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   expenseAmount: {
     color: theme.accent,

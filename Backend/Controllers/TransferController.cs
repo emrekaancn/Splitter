@@ -1,9 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Split.Data;
+using Split.Models;
 
 namespace Split.Controllers;
 
+/// <summary>
+/// Kullanıcının tüm gruplardaki geri ödeme (settlement) geçmişi.
+/// </summary>
 [Route("api/transfers")]
 public class TransferController : ApiControllerBase
 {
@@ -14,65 +18,64 @@ public class TransferController : ApiControllerBase
         _context = context;
     }
 
+    // GET api/transfers/user/{userId} — onaylı ve bekleyen ödemeler (reddedilenler hariç)
     [HttpGet("user/{userId}")]
     public async Task<IActionResult> GetUserTransfers(int userId)
     {
         if (!IsCurrentUser(userId)) return NotYourAccount();
 
-        var payments = await _context.Payments
-            .Where(p => p.IsPaid && (p.FromUserId == userId || p.ToUserId == userId))
-            .Include(p => p.FromUser)
-            .Include(p => p.ToUser)
-            .Include(p => p.Expense!)
-                .ThenInclude(e => e.Group)
-            .AsNoTracking()
-            .ToListAsync();
-
-        var transfers = payments
-            .Select(p => new
+        var transfers = await _context.Settlements
+            .Where(s => s.Status != SettlementStatus.Rejected && (s.FromUserId == userId || s.ToUserId == userId))
+            .OrderByDescending(s => s.ConfirmedAt ?? s.CreatedAt)
+            .Select(s => new
             {
-                id = p.Id,
-                fromUser = p.FromUser?.Name ?? "",
-                toUser = p.ToUser?.Name ?? "",
-                amount = p.Amount,
-                purpose = p.Expense?.Description,
-                groupName = p.Expense?.Group?.Name ?? "",
-                date = p.PaidAt ?? p.CreatedAt,
-                type = p.ToUserId == userId ? "incoming" : "outgoing"
+                id = s.Id,
+                groupId = s.GroupId,
+                fromUserId = s.FromUserId,
+                toUserId = s.ToUserId,
+                fromUser = s.FromUser != null ? s.FromUser.Name : "",
+                toUser = s.ToUser != null ? s.ToUser.Name : "",
+                amount = s.Amount,
+                currency = s.Group != null ? s.Group.Currency : "TRY",
+                purpose = s.Note,
+                groupName = s.Group != null ? s.Group.Name : "",
+                date = s.ConfirmedAt ?? s.CreatedAt,
+                status = s.Status,
+                type = s.ToUserId == userId ? "incoming" : "outgoing"
             })
-            .OrderByDescending(t => t.date)
-            .ToList();
+            .ToListAsync();
 
         return Ok(transfers);
     }
 
+    // GET api/transfers/frequent/{userId} — en sık onaylı ödeme yapılan/alınan kişiler
     [HttpGet("frequent/{userId}")]
     public async Task<IActionResult> GetFrequentUsers(int userId)
     {
         if (!IsCurrentUser(userId)) return NotYourAccount();
 
-        var userPayments = await _context.Payments
-            .Include(p => p.FromUser)
-            .Include(p => p.ToUser)
-            .Where(p => (p.FromUserId == userId || p.ToUserId == userId) && p.IsPaid)
-            .AsNoTracking()
+        var settlements = await _context.Settlements
+            .Where(s => s.Status == SettlementStatus.Confirmed && (s.FromUserId == userId || s.ToUserId == userId))
+            .Select(s => new
+            {
+                OtherUserId = s.FromUserId == userId ? s.ToUserId : s.FromUserId,
+                OtherName = s.FromUserId == userId
+                    ? (s.ToUser != null ? s.ToUser.Name : "")
+                    : (s.FromUser != null ? s.FromUser.Name : ""),
+                s.Amount,
+                Date = s.ConfirmedAt ?? s.CreatedAt
+            })
             .ToListAsync();
 
-        var frequentUsers = userPayments
-            .Where(p => !(p.FromUserId == userId && p.ToUserId == userId))
-            .GroupBy(p => p.FromUserId == userId ? p.ToUserId : p.FromUserId)
-            .Select(g =>
+        var frequentUsers = settlements
+            .GroupBy(s => s.OtherUserId)
+            .Select(g => new
             {
-                var first = g.First();
-                var otherUser = first.FromUserId == userId ? first.ToUser : first.FromUser;
-                return new
-                {
-                    id = g.Key,
-                    name = otherUser?.Name ?? "",
-                    transactionCount = g.Count(),
-                    totalAmount = g.Sum(p => p.Amount),
-                    lastTransaction = g.Max(p => p.PaidAt ?? p.CreatedAt)
-                };
+                id = g.Key,
+                name = g.First().OtherName,
+                transactionCount = g.Count(),
+                totalAmount = g.Sum(s => s.Amount),
+                lastTransaction = g.Max(s => s.Date)
             })
             .OrderByDescending(u => u.transactionCount)
             .ThenByDescending(u => u.totalAmount)

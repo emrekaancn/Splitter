@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Split.Data;
 using Split.Models;
+using Split.Services;
 
 namespace Split.Controllers;
 
@@ -32,10 +33,7 @@ public class ActivityController : ApiControllerBase
 
                 var expenses = await CalculateUserExpenseShare(userId, date, nextDate);
 
-                var income = await _context.Payments
-                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                           p.PaidAt.Value >= date && p.PaidAt.Value < nextDate)
-                    .SumAsync(p => p.Amount);
+                var income = await CalculateIncome(userId, date, nextDate);
 
                 activityData.Add(new
                 {
@@ -55,10 +53,7 @@ public class ActivityController : ApiControllerBase
 
                 var expenses = await CalculateUserExpenseShare(userId, weekStart, weekEnd);
 
-                var income = await _context.Payments
-                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                           p.PaidAt.Value >= weekStart && p.PaidAt.Value < weekEnd)
-                    .SumAsync(p => p.Amount);
+                var income = await CalculateIncome(userId, weekStart, weekEnd);
 
                 activityData.Add(new
                 {
@@ -79,10 +74,7 @@ public class ActivityController : ApiControllerBase
 
                 var expenses = await CalculateUserExpenseShare(userId, monthStart, monthEnd);
 
-                var income = await _context.Payments
-                    .Where(p => p.ToUserId == userId && p.IsPaid && p.PaidAt.HasValue &&
-                           p.PaidAt.Value >= monthStart && p.PaidAt.Value < monthEnd)
-                    .SumAsync(p => p.Amount);
+                var income = await CalculateIncome(userId, monthStart, monthEnd);
 
                 activityData.Add(new
                 {
@@ -97,38 +89,22 @@ public class ActivityController : ApiControllerBase
         return Ok(activityData);
     }
 
+    // Kullanıcının bu aralıktaki harcamalardan payına düşen toplam.
     private async Task<decimal> CalculateUserExpenseShare(int userId, DateTime start, DateTime end)
     {
-        var groupIds = await _context.GroupMembers
-            .Where(gm => gm.UserId == userId)
-            .Select(gm => gm.GroupId)
-            .ToListAsync();
+        var total = await _context.ExpenseShares
+            .Where(s => s.UserId == userId && s.Expense!.Date >= start && s.Expense.Date < end)
+            .SumAsync(s => s.ShareAmount);
+        return Money.Round(total);
+    }
 
-        if (groupIds.Count == 0) return 0m;
-
-        var memberCounts = await _context.GroupMembers
-            .Where(gm => groupIds.Contains(gm.GroupId))
-            .GroupBy(gm => gm.GroupId)
-            .Select(group => new
-            {
-                GroupId = group.Key,
-                Count = group.Count()
-            })
-            .ToDictionaryAsync(group => group.GroupId, group => group.Count);
-
-        var expenses = await _context.Expenses
-            .Where(e => groupIds.Contains(e.GroupId) && e.Date >= start && e.Date < end)
-            .Select(e => new
-            {
-                e.GroupId,
-                e.Amount
-            })
-            .ToListAsync();
-
-        return Math.Round(expenses.Sum(expense =>
-        {
-            var memberCount = memberCounts.GetValueOrDefault(expense.GroupId, 1);
-            return memberCount > 0 ? expense.Amount / memberCount : expense.Amount;
-        }), 2);
+    // Kullanıcının bu aralıkta aldığı onaylı geri ödemeler.
+    private async Task<decimal> CalculateIncome(int userId, DateTime start, DateTime end)
+    {
+        var total = await _context.Settlements
+            .Where(s => s.ToUserId == userId && s.Status == SettlementStatus.Confirmed &&
+                        s.ConfirmedAt >= start && s.ConfirmedAt < end)
+            .SumAsync(s => s.Amount);
+        return Money.Round(total);
     }
 }

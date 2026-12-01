@@ -10,18 +10,18 @@ namespace Split.Controllers;
 public class SplitController : ApiControllerBase
 {
     private readonly AppDbContext          _context;
-    private readonly SplitSettlementService _settlementService;
+    private readonly GroupLedgerService    _ledgerService;
     private readonly GroupPhotoSafetyService _groupPhotoSafetyService;
     private readonly IWebHostEnvironment _environment;
 
     public SplitController(
         AppDbContext context,
-        SplitSettlementService settlementService,
+        GroupLedgerService ledgerService,
         GroupPhotoSafetyService groupPhotoSafetyService,
         IWebHostEnvironment environment)
     {
         _context           = context;
-        _settlementService = settlementService;
+        _ledgerService     = ledgerService;
         _groupPhotoSafetyService = groupPhotoSafetyService;
         _environment = environment;
     }
@@ -39,9 +39,14 @@ public class SplitController : ApiControllerBase
         if (name.Length > 100)
             return BadRequestMessage("Grup adı en fazla 100 karakter olabilir");
 
+        var currency = Currencies.Normalize(request.Currency);
+        if (currency == null)
+            return BadRequestMessage("Desteklenmeyen para birimi");
+
         var group = new Group
         {
             Name = name,
+            Currency = currency,
             Description = request.Description,
             CreatedAt = DateTime.UtcNow,
             DeadlineAt = request.DeadlineAt
@@ -239,281 +244,292 @@ public class SplitController : ApiControllerBase
 
     // ─── EXPENSES ─────────────────────────────────────────────
 
-    // POST api/split/groups/{groupId}/expenses — ödeyen token'daki kullanıcıdır.
+    // POST api/split/groups/{groupId}/expenses
+    // Ödeyen varsayılan olarak token'daki kullanıcı; katılımcı verilmezse tüm üyeler arasında eşit bölünür.
     [HttpPost("groups/{groupId}/expenses")]
-    public IActionResult AddExpense(int groupId, [FromBody] AddExpenseRequest request)
+    public async Task<IActionResult> AddExpense(int groupId, [FromBody] SaveExpenseRequest request)
     {
-        if (!_context.IsGroupMember(groupId, CurrentUserId))
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
-
-        if (request.Amount <= 0)
-            return BadRequestMessage("Tutar sıfırdan büyük olmalı");
-
-        if (string.IsNullOrWhiteSpace(request.Category))
-            return BadRequestMessage("Kategori zorunlu");
 
         var expense = new Expense
         {
-            Amount = request.Amount,
-            Category = request.Category.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-            Date = DateTime.UtcNow,
-            UserId = CurrentUserId,
-            GroupId = groupId
+            GroupId = groupId,
+            CreatedByUserId = CurrentUserId,
+            CreatedAt = DateTime.UtcNow
         };
 
-        _context.Expenses.Add(expense);
-        _context.SaveChanges();
+        var error = await ApplyExpenseRequestAsync(expense, request, isNew: true);
+        if (error != null) return BadRequestMessage(error);
 
-        expense.User = _context.Users.Find(CurrentUserId);
-        return Created($"/api/split/groups/{groupId}/expenses/{expense.Id}", ToExpenseDto(expense));
+        _context.Expenses.Add(expense);
+        await _context.SaveChangesAsync();
+
+        var created = await LoadExpenseDtoAsync(expense.Id);
+        return Created($"/api/split/groups/{groupId}/expenses/{expense.Id}", created);
+    }
+
+    // PUT api/split/groups/{groupId}/expenses/{expenseId} — harcamayı giren, ödeyen veya grup yöneticisi
+    [HttpPut("groups/{groupId}/expenses/{expenseId}")]
+    public async Task<IActionResult> UpdateExpense(int groupId, int expenseId, [FromBody] SaveExpenseRequest request)
+    {
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
+            return GroupNotFound();
+
+        var expense = await _context.Expenses
+            .Include(e => e.Shares)
+            .FirstOrDefaultAsync(e => e.Id == expenseId && e.GroupId == groupId);
+        if (expense == null) return NotFoundMessage("Harcama bulunamadı");
+
+        if (!CanModifyExpense(expense))
+            return Forbidden("Bu harcamayı yalnızca giren kişi, ödeyen kişi veya grup yöneticisi değiştirebilir");
+
+        var error = await ApplyExpenseRequestAsync(expense, request, isNew: false);
+        if (error != null) return BadRequestMessage(error);
+
+        expense.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        return Ok(await LoadExpenseDtoAsync(expense.Id));
     }
 
     // GET api/split/groups/{groupId}/expenses
     [HttpGet("groups/{groupId}/expenses")]
-    public IActionResult GetExpenses(int groupId)
+    public async Task<IActionResult> GetExpenses(int groupId)
     {
-        if (!_context.IsGroupMember(groupId, CurrentUserId))
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var expenses = _context.Expenses
-            .Include(e => e.User)
+        var expenses = await ExpenseQuery()
             .Where(e => e.GroupId == groupId)
-            .ToList()
-            .Select(ToExpenseDto)
-            .ToList();
+            .OrderByDescending(e => e.Date)
+            .ThenByDescending(e => e.Id)
+            .ToListAsync();
 
-        return Ok(expenses);
+        return Ok(expenses.Select(ToExpenseDto).ToList());
     }
 
-    // DELETE api/split/groups/{groupId}/expenses/{expenseId} — harcamayı ödeyen veya grup yöneticisi
-    [HttpDelete("groups/{groupId}/expenses/{expenseId}")]
-    public IActionResult DeleteExpense(int groupId, int expenseId)
+    // GET api/split/groups/{groupId}/expenses/{expenseId}
+    [HttpGet("groups/{groupId}/expenses/{expenseId}")]
+    public async Task<IActionResult> GetExpense(int groupId, int expenseId)
     {
-        if (!_context.IsGroupMember(groupId, CurrentUserId))
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var expense = _context.Expenses
-            .FirstOrDefault(e => e.Id == expenseId && e.GroupId == groupId);
-
+        var expense = await ExpenseQuery().FirstOrDefaultAsync(e => e.Id == expenseId && e.GroupId == groupId);
         if (expense == null) return NotFoundMessage("Harcama bulunamadı");
 
-        if (expense.UserId != CurrentUserId && !_context.IsGroupAdmin(groupId, CurrentUserId))
-            return Forbidden("Bu harcamayı yalnızca ödeyen kişi veya grup yöneticisi silebilir");
+        return Ok(ToExpenseDto(expense));
+    }
 
-        var payments = _context.Payments
-            .Where(p => p.ExpenseId == expenseId)
-            .ToList();
+    // DELETE api/split/groups/{groupId}/expenses/{expenseId} — harcamayı giren, ödeyen veya grup yöneticisi
+    [HttpDelete("groups/{groupId}/expenses/{expenseId}")]
+    public async Task<IActionResult> DeleteExpense(int groupId, int expenseId)
+    {
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        if (payments.Count > 0)
-        {
-            _context.Payments.RemoveRange(payments);
-        }
+        var expense = await _context.Expenses
+            .FirstOrDefaultAsync(e => e.Id == expenseId && e.GroupId == groupId);
+        if (expense == null) return NotFoundMessage("Harcama bulunamadı");
 
+        if (!CanModifyExpense(expense))
+            return Forbidden("Bu harcamayı yalnızca giren kişi, ödeyen kişi veya grup yöneticisi silebilir");
+
+        // Paylar cascade ile silinir; ödemeler (settlement) harcamaya bağlı olmadığı için etkilenmez.
         _context.Expenses.Remove(expense);
-        _context.SaveChanges();
+        await _context.SaveChangesAsync();
 
         return NoContent();
     }
 
-    // ─── SETTLEMENT ───────────────────────────────────────────
+    // ─── BALANCES ─────────────────────────────────────────────
 
-    // GET api/split/groups/{groupId}/calculate
-    [HttpGet("groups/{groupId}/calculate")]
-    public IActionResult Calculate(int groupId)
+    // GET api/split/groups/{groupId}/balances — üyelerin bakiyeleri ve borçları kapatan transfer önerileri
+    [HttpGet("groups/{groupId}/balances")]
+    public async Task<IActionResult> GetBalances(int groupId)
     {
-        var (users, expenses, error) = GetGroupData(groupId);
-        if (error != null) return error;
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        var result = _settlementService.Calculate(users!, expenses!);
-        return Ok(result);
+        var ledger = await _ledgerService.BuildAsync(groupId);
+        if (ledger == null) return GroupNotFound();
+
+        return Ok(ledger);
     }
 
     // GET api/split/groups/{groupId}/balance/{userId}
     [HttpGet("groups/{groupId}/balance/{userId}")]
-    public IActionResult GetUserGroupBalance(int groupId, int userId)
+    public async Task<IActionResult> GetUserGroupBalance(int groupId, int userId)
     {
-        var group = _context.Groups
-            .Include(g => g.Members)
-            .FirstOrDefault(g => g.Id == groupId);
-
-        if (group == null || !group.Members.Any(gm => gm.UserId == CurrentUserId))
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var memberCount = group.Members.Count;
+        var ledger = await _ledgerService.BuildAsync(groupId);
+        if (ledger == null) return GroupNotFound();
 
-        var isMember = group.Members.Any(gm => gm.UserId == userId);
-        if (!isMember) return BadRequestMessage("Kullanıcı bu grubun üyesi değil");
-
-        var expenses = _context.Expenses
-            .Where(e => e.GroupId == groupId)
-            .ToList();
-
-        if (expenses.Count == 0) return Ok(new { balance = 0m });
-
-        var total = expenses.Sum(e => e.Amount);
-        var paidByUser = expenses
-            .Where(e => e.UserId == userId)
-            .Sum(e => e.Amount);
-        var perPerson = total / memberCount;
-        var expenseIds = expenses.Select(e => e.Id).ToList();
-        var paidSettlements = _context.Payments
-            .Where(p => p.IsPaid && p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
-            .ToList();
-
-        var paidByUserToSettleDebt = paidSettlements
-            .Where(p => p.FromUserId == userId)
-            .Sum(p => p.Amount);
-        var receivedByUserToSettleDebt = paidSettlements
-            .Where(p => p.ToUserId == userId)
-            .Sum(p => p.Amount);
-
-        var balance = Math.Round(
-            paidByUser - perPerson + paidByUserToSettleDebt - receivedByUserToSettleDebt,
-            2
-        );
+        var member = ledger.Members.FirstOrDefault(m => m.UserId == userId);
+        if (member == null) return BadRequestMessage("Kullanıcı bu grubun üyesi değil");
 
         return Ok(new
         {
             groupId,
             userId,
-            paidByUser,
-            perPerson,
-            paidByUserToSettleDebt,
-            receivedByUserToSettleDebt,
-            balance
+            currency = ledger.Currency,
+            paid = member.Paid,
+            owed = member.Owed,
+            sent = member.Sent,
+            received = member.Received,
+            balance = member.Balance
         });
     }
 
-    // GET api/split/groups/{groupId}/transfers
+    // GET api/split/groups/{groupId}/transfers — yalnızca transfer önerileri
     [HttpGet("groups/{groupId}/transfers")]
-    public IActionResult GetTransfers(int groupId)
+    public async Task<IActionResult> GetTransfers(int groupId)
     {
-        var (users, expenses, error) = GetGroupData(groupId);
-        if (error != null) return error;
+        if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
+            return GroupNotFound();
 
-        var expenseIds = expenses!.Select(e => e.Id).ToList();
-        var paidPayments = _context.Payments
-            .Where(p => p.IsPaid && p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
-            .ToList();
+        var ledger = await _ledgerService.BuildAsync(groupId);
+        if (ledger == null) return GroupNotFound();
 
-        var transfers = _settlementService.CalculateTransfers(users!, expenses!, paidPayments);
-        return Ok(transfers);
-    }
-
-    // POST api/split/groups/{groupId}/transfers/mark-paid — yalnızca transferin tarafları
-    [HttpPost("groups/{groupId}/transfers/mark-paid")]
-    public IActionResult MarkTransferPaid(int groupId, [FromBody] MarkTransferPaidRequest request)
-    {
-        if (request.Amount <= 0) return BadRequestMessage("Ödeme tutarı geçersiz");
-
-        var (users, expenses, error) = GetGroupData(groupId);
-        if (error != null) return error;
-        var groupUsers = users!;
-        var groupExpenses = expenses!;
-
-        if (!IsCurrentUser(request.FromUserId) && !IsCurrentUser(request.ToUserId))
-            return Forbidden("Yalnızca ödemenin tarafları bu ödemeyi kapatabilir");
-
-        var fromIsMember = groupUsers.Any(u => u.Id == request.FromUserId);
-        var toIsMember = groupUsers.Any(u => u.Id == request.ToUserId);
-        if (!fromIsMember || !toIsMember) return BadRequestMessage("Ödeme tarafları bu grubun üyesi değil");
-
-        var expenseIds = groupExpenses.Select(e => e.Id).ToList();
-        var paidPayments = _context.Payments
-            .Where(p => p.IsPaid && p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
-            .ToList();
-
-        var currentTransfers = _settlementService.CalculateTransfers(groupUsers, groupExpenses, paidPayments);
-        var currentTransfer = currentTransfers.FirstOrDefault(t =>
-            t.FromUserId == request.FromUserId &&
-            t.ToUserId == request.ToUserId &&
-            Math.Abs(t.Amount - request.Amount) < 0.01m);
-
-        if (currentTransfer == null) return BadRequestMessage("Bu ödeme için açık borç bulunamadı");
-
-        var anchorExpense = groupExpenses.OrderBy(e => e.Id).FirstOrDefault();
-        if (anchorExpense == null) return BadRequestMessage("Ödeme kaydı için harcama bulunamadı");
-
-        var payment = new Payment
-        {
-            FromUserId = request.FromUserId,
-            ToUserId = request.ToUserId,
-            Amount = request.Amount,
-            Date = DateTime.UtcNow,
-            IsPaid = true,
-            PaidAt = DateTime.UtcNow,
-            ExpenseId = anchorExpense.Id
-        };
-
-        _context.Payments.Add(payment);
-        _context.SaveChanges();
-
-        return Ok(new
-        {
-            payment.Id,
-            payment.FromUserId,
-            payment.ToUserId,
-            payment.Amount,
-            payment.PaidAt
-        });
+        return Ok(ledger.Transfers);
     }
 
     // DELETE api/split/groups/{groupId} — yalnızca grup yöneticisi
     [HttpDelete("groups/{groupId}")]
-    public IActionResult DeleteGroup(int groupId)
+    public async Task<IActionResult> DeleteGroup(int groupId)
     {
-        var group = _context.Groups
-            .Include(g => g.Members)
-            .Include(g => g.Expenses)
-            .FirstOrDefault(g => g.Id == groupId);
-
-        if (group == null || !group.Members.Any(m => m.UserId == CurrentUserId))
+        var group = await _context.Groups.FirstOrDefaultAsync(g => g.Id == groupId);
+        if (group == null || !await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
         if (!_context.IsGroupAdmin(groupId, CurrentUserId))
             return Forbidden("Grubu yalnızca grup yöneticisi silebilir");
 
-        var expenseIds = group.Expenses.Select(e => e.Id).ToList();
-        if (expenseIds.Count > 0)
-        {
-            var payments = _context.Payments
-                .Where(p => p.ExpenseId.HasValue && expenseIds.Contains(p.ExpenseId.Value))
-                .ToList();
-            _context.Payments.RemoveRange(payments);
-        }
-
-        _context.Expenses.RemoveRange(group.Expenses);
-        _context.GroupMembers.RemoveRange(group.Members);
+        // Üyelikler, harcamalar (ve payları) ile ödemeler veritabanında cascade ile silinir.
         _context.Groups.Remove(group);
-        _context.SaveChanges();
+        await _context.SaveChangesAsync();
 
         return NoContent();
     }
 
     // ─── HELPER ───────────────────────────────────────────────
 
-    private (List<User>? users, List<Expense>? expenses, IActionResult? error)
-        GetGroupData(int groupId)
+    private bool CanModifyExpense(Expense expense) =>
+        expense.CreatedByUserId == CurrentUserId ||
+        expense.PaidByUserId == CurrentUserId ||
+        _context.IsGroupAdmin(expense.GroupId, CurrentUserId);
+
+    /// <summary>İsteği doğrular ve harcamaya uygular. Hata varsa Türkçe mesaj döner.</summary>
+    private async Task<string?> ApplyExpenseRequestAsync(Expense expense, SaveExpenseRequest request, bool isNew)
     {
-        if (!_context.IsGroupMember(groupId, CurrentUserId))
-            return (null, null, GroupNotFound());
+        var category = request.Category?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(category)) return "Kategori zorunlu";
+        if (category.Length > 100) return "Kategori en fazla 100 karakter olabilir";
 
-        var users = _context.GroupMembers
-            .Where(gm => gm.GroupId == groupId)
-            .Select(gm => gm.User)
-            .ToList();
+        var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        if (description is { Length: > 500 }) return "Açıklama en fazla 500 karakter olabilir";
 
-        var expenses = _context.Expenses
-            .Include(e => e.User)
-            .Where(e => e.GroupId == groupId)
-            .ToList();
+        var memberIds = await _context.GroupMembers
+            .Where(gm => gm.GroupId == expense.GroupId)
+            .Select(gm => gm.UserId)
+            .ToListAsync();
 
-        if (users.Count == 0 || expenses.Count == 0)
-            return (null, null, Ok(new { message = "Hesaplama için yeterli veri yok" }));
+        var paidByUserId = request.PaidByUserId ?? (isNew ? CurrentUserId : expense.PaidByUserId);
+        if (!memberIds.Contains(paidByUserId)) return "Ödeyen kişi bu grubun üyesi değil";
 
-        return (users!, expenses, null);
+        var participants = request.Participants is { Count: > 0 }
+            ? request.Participants.Select(p => new SplitParticipant(p.UserId, p.Value)).ToList()
+            : memberIds.OrderBy(id => id).Select(id => new SplitParticipant(id)).ToList();
+
+        if (participants.Any(p => !memberIds.Contains(p.UserId)))
+            return "Katılımcılar bu grubun üyesi olmalı";
+
+        IReadOnlyList<CalculatedShare> shares;
+        try
+        {
+            shares = ExpenseSplitCalculator.Calculate(request.Amount, request.SplitType ?? SplitType.Equal, participants);
+        }
+        catch (SplitValidationException ex)
+        {
+            return ex.Message;
+        }
+
+        DateTime date;
+        if (request.Date is DateTime requestedDate)
+        {
+            date = requestedDate.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(requestedDate, DateTimeKind.Utc)
+                : requestedDate.ToUniversalTime();
+            if (date > DateTime.UtcNow.AddDays(1)) return "Harcama tarihi gelecekte olamaz";
+        }
+        else
+        {
+            date = isNew ? DateTime.UtcNow : expense.Date;
+        }
+
+        expense.Amount = request.Amount;
+        expense.Category = category;
+        expense.Description = description;
+        expense.Date = date;
+        expense.PaidByUserId = paidByUserId;
+        expense.SplitType = request.SplitType ?? SplitType.Equal;
+
+        expense.Shares.Clear();
+        foreach (var share in shares)
+        {
+            expense.Shares.Add(new ExpenseShare
+            {
+                UserId = share.UserId,
+                ShareAmount = share.ShareAmount,
+                Value = share.Value
+            });
+        }
+
+        return null;
     }
+
+    private IQueryable<Expense> ExpenseQuery() => _context.Expenses
+        .AsNoTracking()
+        .Include(e => e.PaidBy)
+        .Include(e => e.Group)
+        .Include(e => e.Shares).ThenInclude(s => s.User);
+
+    private async Task<object?> LoadExpenseDtoAsync(int expenseId)
+    {
+        var expense = await ExpenseQuery().FirstOrDefaultAsync(e => e.Id == expenseId);
+        return expense == null ? null : ToExpenseDto(expense);
+    }
+
+    private object ToExpenseDto(Expense expense) => new
+    {
+        id = expense.Id,
+        groupId = expense.GroupId,
+        amount = expense.Amount,
+        currency = expense.Group?.Currency ?? Currencies.Default,
+        category = expense.Category,
+        description = expense.Description,
+        date = expense.Date,
+        splitType = expense.SplitType,
+        paidByUserId = expense.PaidByUserId,
+        paidByName = expense.PaidBy?.Name ?? "",
+        createdByUserId = expense.CreatedByUserId,
+        createdAt = expense.CreatedAt,
+        updatedAt = expense.UpdatedAt,
+        myShare = expense.Shares.FirstOrDefault(s => s.UserId == CurrentUserId)?.ShareAmount ?? 0m,
+        shares = expense.Shares
+            .OrderBy(s => s.User?.Name)
+            .Select(s => new
+            {
+                userId = s.UserId,
+                name = s.User?.Name ?? "",
+                amount = s.ShareAmount,
+                value = s.Value
+            })
+            .ToList()
+    };
 
     private static object ToGroupDto(Group group) => new
     {
@@ -523,6 +539,7 @@ public class SplitController : ApiControllerBase
         createdAt = group.CreatedAt,
         deadlineAt = group.DeadlineAt,
         photoUrl = group.PhotoUrl,
+        currency = group.Currency,
         memberCount = group.Members.Count,
         members = group.Members
             .OrderBy(m => m.JoinedAt)
@@ -537,17 +554,6 @@ public class SplitController : ApiControllerBase
             .ToList()
     };
 
-    private static object ToExpenseDto(Expense expense) => new
-    {
-        id = expense.Id,
-        amount = expense.Amount,
-        category = expense.Category,
-        description = expense.Description,
-        date = expense.Date,
-        userId = expense.UserId,
-        groupId = expense.GroupId,
-        userName = expense.User?.Name ?? ""
-    };
 
     private static DateTime GetCurrentWeekStart()
     {
@@ -580,9 +586,9 @@ public class SplitController : ApiControllerBase
         var totals = members.ToDictionary(member => member.UserId, _ => 0m);
         foreach (var expense in expenses)
         {
-            if (totals.ContainsKey(expense.UserId))
+            if (totals.ContainsKey(expense.PaidByUserId))
             {
-                totals[expense.UserId] += expense.Amount;
+                totals[expense.PaidByUserId] += expense.Amount;
             }
         }
 
@@ -624,7 +630,7 @@ public class SplitController : ApiControllerBase
                 Color = "#5cc8ff",
                 Amount = Math.Round(maxSingleExpense, 2),
                 Recipients = members
-                    .Where(member => expenses.Any(expense => expense.UserId == member.UserId && expense.Amount == maxSingleExpense))
+                    .Where(member => expenses.Any(expense => expense.PaidByUserId == member.UserId && expense.Amount == maxSingleExpense))
                     .ToList()
             }
         };
@@ -633,9 +639,16 @@ public class SplitController : ApiControllerBase
 
 // Request DTO'ları
 public record AddMemberRequest(int UserId);
-public record CreateGroupRequest(string Name, string? Description, DateTime? DeadlineAt);
-public record AddExpenseRequest(decimal Amount, string Category, string? Description);
-public record MarkTransferPaidRequest(int FromUserId, int ToUserId, decimal Amount);
+public record CreateGroupRequest(string Name, string? Description, DateTime? DeadlineAt, string? Currency);
+public record ExpenseParticipantRequest(int UserId, decimal? Value);
+public record SaveExpenseRequest(
+    decimal Amount,
+    string Category,
+    string? Description,
+    DateTime? Date,
+    int? PaidByUserId,
+    SplitType? SplitType,
+    List<ExpenseParticipantRequest>? Participants);
 public record GroupPhotoUploadRequest(string Base64Image, string MimeType);
 
 public class BadgeRecipient

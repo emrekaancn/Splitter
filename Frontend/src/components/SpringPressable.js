@@ -7,7 +7,7 @@ const SPRING_CONFIG = {
   bounciness: 8,
 };
 
-export default function SpringPressable({ children, onPress, style }) {
+export default function SpringPressable({ children, onPress, style, disabled = false }) {
   const scale = useRef(new Animated.Value(1)).current;
 
   const animateTo = (value, config = {}) => {
@@ -30,6 +30,7 @@ export default function SpringPressable({ children, onPress, style }) {
       <Pressable
         style={style}
         onPress={onPress}
+        disabled={disabled}
         onPressIn={() => animateTo(0.965, { speed: 32, bounciness: 4 })}
         onPressOut={handlePressOut}
       >

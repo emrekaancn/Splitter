@@ -8,21 +8,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
-import { apiFetch, resolveApiUrl } from '../api/client';
+import { apiFetch } from '../api/client';
+import { GROUP_ICON_OPTIONS, GROUP_ICON_PREFIX, getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
+import { CURRENCIES, DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
 
 const GROUP_COLORS = ['#00c17c', '#35f8a8', '#00a86b', '#ffb347', '#ff5c87', '#5cc8ff'];
-const GROUP_ICON_PREFIX = 'group-icon:';
-const GROUP_ICON_OPTIONS = [
-  { key: 'travel', label: 'Seyahat', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: '#5cc8ff' },
-  { key: 'home', label: 'Ev', icon: 'home', color: '#ffb347' },
-  { key: 'work', label: 'İş', icon: 'briefcase', color: '#8f9bff' },
-  { key: 'friends', label: 'Arkadaş', icon: 'users', color: '#00c17c' },
-  { key: 'couple', label: 'Partner', icon: 'heart', color: '#ff5c87' },
-  { key: 'school', label: 'Okul', icon: 'book-open', color: '#c78cff' },
-  { key: 'shopping', label: 'Alışveriş', icon: 'shopping-bag', color: '#ff8f5c' },
-  { key: 'event', label: 'Etkinlik', icon: 'music', color: '#ffd166' },
-  { key: 'other', label: 'Other', icon: 'circle', color: '#b8b8b8' },
-];
 const WHEEL_ITEM_HEIGHT = 44;
 const WHEEL_VALUES_PADDING = WHEEL_ITEM_HEIGHT * 2;
 const WHEEL_LOOP_COUNT = 5;
@@ -123,27 +113,6 @@ const GroupTypeIcon = ({ option, size, color }) => {
   return <Feather name={option.icon} size={size} color={color} />;
 };
 
-const getGroupPhotoUri = (group) => {
-  const photoUrl = group?.photoUrl || group?.PhotoUrl;
-  if (!photoUrl) return null;
-  return resolveApiUrl(photoUrl);
-};
-
-const getGroupIconOption = (group) => {
-  const description = group?.description || group?.Description || '';
-  if (description.startsWith(GROUP_ICON_PREFIX)) {
-    const key = description.replace(GROUP_ICON_PREFIX, '');
-    return GROUP_ICON_OPTIONS.find(option => option.key === key) || GROUP_ICON_OPTIONS[3];
-  }
-
-  const name = (group?.name || '').toLocaleLowerCase('tr-TR');
-  if (/(tatil|seyahat|gezi|trip|travel|uçak|otel|italya)/.test(name)) return GROUP_ICON_OPTIONS[0];
-  if (/(ev|home|kira|apartman|oda)/.test(name)) return GROUP_ICON_OPTIONS[1];
-  if (/(iş|work|ofis|office|şirket|ekip)/.test(name)) return GROUP_ICON_OPTIONS[2];
-  if (/(okul|school|ders|kurs)/.test(name)) return GROUP_ICON_OPTIONS.find(option => option.key === 'school');
-  return GROUP_ICON_OPTIONS[3];
-};
-
 export default function GroupsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
@@ -154,6 +123,7 @@ export default function GroupsScreen({ navigation }) {
   const [groups, setGroups] = useState([]);
   const [newGroupName, setNewGroupName] = useState('');
   const [selectedGroupIconKey, setSelectedGroupIconKey] = useState('travel');
+  const [currencyCode, setCurrencyCode] = useState(DEFAULT_CURRENCY);
   const [deadlineEnabled, setDeadlineEnabled] = useState(false);
   const [deadlineDate, setDeadlineDate] = useState(formatDateInput(new Date()));
   const [deadlineTime, setDeadlineTime] = useState('23.59');
@@ -249,6 +219,7 @@ export default function GroupsScreen({ navigation }) {
         body: {
           name,
           description: `${GROUP_ICON_PREFIX}${selectedGroupIconKey}`,
+          currency: currencyCode,
           deadlineAt,
         },
         errorMessage: 'Grup oluşturulamadı',
@@ -256,6 +227,7 @@ export default function GroupsScreen({ navigation }) {
 
       setNewGroupName('');
       setDeadlineEnabled(false);
+      setCurrencyCode(DEFAULT_CURRENCY);
       fetchGroups();
     } catch (e) {
       Alert.alert('Hata', e.message || 'Grup oluşturulamadı');
@@ -485,6 +457,34 @@ export default function GroupsScreen({ navigation }) {
                 </>
               )}
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.deadlinePanel}>
+            <Text style={styles.deadlineTitle}>Para birimi</Text>
+            <Text style={styles.deadlineSub}>
+              Gruptaki tüm harcamalar {getCurrency(currencyCode).label} ({currencyCode}) olarak tutulur
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.currencyChipRow}
+            >
+              {CURRENCIES.map(currency => {
+                const selected = currency.code === currencyCode;
+                return (
+                  <TouchableOpacity
+                    key={currency.code}
+                    style={[styles.currencyChip, selected && styles.currencyChipSelected]}
+                    activeOpacity={0.78}
+                    onPress={() => setCurrencyCode(currency.code)}
+                  >
+                    <Text style={[styles.currencyChipText, selected && styles.currencyChipTextSelected]}>
+                      {currency.symbol} {currency.code}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </View>
 
           <View style={styles.deadlinePanel}>
@@ -1052,6 +1052,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
     padding: 12,
+  },
+  currencyChipRow: {
+    gap: 8,
+    paddingTop: 10,
+    paddingRight: 4,
+  },
+  currencyChip: {
+    minHeight: 34,
+    borderRadius: 17,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  currencyChipSelected: {
+    backgroundColor: theme.text,
+    borderColor: theme.text,
+  },
+  currencyChipText: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  currencyChipTextSelected: {
+    color: theme.onAccent,
+    fontWeight: '900',
   },
   deadlineTopRow: {
     flexDirection: 'row',

@@ -37,6 +37,12 @@ namespace Split.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("timestamp with time zone");
 
@@ -46,16 +52,49 @@ namespace Split.Migrations
                     b.Property<int>("GroupId")
                         .HasColumnType("integer");
 
-                    b.Property<int>("UserId")
+                    b.Property<int>("PaidByUserId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("SplitType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Equal");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("GroupId");
+
+                    b.HasIndex("PaidByUserId");
+
+                    b.ToTable("Expenses");
+                });
+
+            modelBuilder.Entity("Split.Models.ExpenseShare", b =>
+                {
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ShareAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("Value")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("ExpenseId", "UserId");
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("Expenses");
+                    b.ToTable("ExpenseShares");
                 });
 
             modelBuilder.Entity("Split.Models.Friendship", b =>
@@ -102,11 +141,18 @@ namespace Split.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Description")
-                        .HasColumnType("text");
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("TRY");
 
                     b.Property<DateTime?>("DeadlineAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -139,7 +185,7 @@ namespace Split.Migrations
                     b.ToTable("GroupMembers");
                 });
 
-            modelBuilder.Entity("Split.Models.Payment", b =>
+            modelBuilder.Entity("Split.Models.Settlement", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -150,36 +196,45 @@ namespace Split.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateTime?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime>("Date")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int?>("ExpenseId")
+                    b.Property<int>("CreatedByUserId")
                         .HasColumnType("integer");
 
                     b.Property<int>("FromUserId")
                         .HasColumnType("integer");
 
-                    b.Property<bool>("IsPaid")
-                        .HasColumnType("boolean");
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer");
 
-                    b.Property<DateTime?>("PaidAt")
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("RejectedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<int>("ToUserId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ExpenseId");
-
                     b.HasIndex("FromUserId");
 
                     b.HasIndex("ToUserId");
 
-                    b.ToTable("Payments");
+                    b.HasIndex("GroupId", "Status");
+
+                    b.ToTable("Settlements");
                 });
 
             modelBuilder.Entity("Split.Models.User", b =>
@@ -220,19 +275,45 @@ namespace Split.Migrations
 
             modelBuilder.Entity("Split.Models.Expense", b =>
                 {
+                    b.HasOne("Split.Models.User", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Split.Models.Group", "Group")
                         .WithMany("Expenses")
                         .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Split.Models.User", "PaidBy")
+                        .WithMany("PaidExpenses")
+                        .HasForeignKey("PaidByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Group");
+
+                    b.Navigation("PaidBy");
+                });
+
+            modelBuilder.Entity("Split.Models.ExpenseShare", b =>
+                {
+                    b.HasOne("Split.Models.Expense", "Expense")
+                        .WithMany("Shares")
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Split.Models.User", "User")
-                        .WithMany("Expenses")
+                        .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("Group");
+                    b.Navigation("Expense");
 
                     b.Navigation("User");
                 });
@@ -275,35 +356,36 @@ namespace Split.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Split.Models.Payment", b =>
+            modelBuilder.Entity("Split.Models.Settlement", b =>
                 {
-                    b.HasOne("Split.Models.Expense", "Expense")
-                        .WithMany("Payments")
-                        .HasForeignKey("ExpenseId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
                     b.HasOne("Split.Models.User", "FromUser")
-                        .WithMany("SentPayments")
+                        .WithMany()
                         .HasForeignKey("FromUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Split.Models.Group", "Group")
+                        .WithMany("Settlements")
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Split.Models.User", "ToUser")
-                        .WithMany("ReceivedPayments")
+                        .WithMany()
                         .HasForeignKey("ToUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("Expense");
-
                     b.Navigation("FromUser");
+
+                    b.Navigation("Group");
 
                     b.Navigation("ToUser");
                 });
 
             modelBuilder.Entity("Split.Models.Expense", b =>
                 {
-                    b.Navigation("Payments");
+                    b.Navigation("Shares");
                 });
 
             modelBuilder.Entity("Split.Models.Group", b =>
@@ -311,21 +393,19 @@ namespace Split.Migrations
                     b.Navigation("Expenses");
 
                     b.Navigation("Members");
+
+                    b.Navigation("Settlements");
                 });
 
             modelBuilder.Entity("Split.Models.User", b =>
                 {
-                    b.Navigation("Expenses");
-
                     b.Navigation("GroupMemberships");
+
+                    b.Navigation("PaidExpenses");
 
                     b.Navigation("ReceivedFriendRequests");
 
-                    b.Navigation("ReceivedPayments");
-
                     b.Navigation("SentFriendRequests");
-
-                    b.Navigation("SentPayments");
                 });
 #pragma warning restore 612, 618
         }

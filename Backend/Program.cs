@@ -42,7 +42,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 });
 
 // 🔹 Services
-builder.Services.AddScoped<SplitSettlementService>();
+builder.Services.AddScoped<GroupLedgerService>();
 builder.Services.AddScoped<GroupPhotoSafetyService>();
 
 // 🔹 Authentication — JWT (anahtar zorunlu; issuer/audience doğrulanır)
@@ -78,6 +78,9 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.ReferenceHandler =
             System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+        // Enum'lar JSON'da metin: "equal", "pending" … (sayı da kabul edilir)
+        options.JsonSerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase));
     })
     .ConfigureApiBehaviorOptions(options =>
     {

@@ -8,22 +8,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
+import { formatMoney } from '../utils/money';
 import { apiFetch } from '../api/client';
+import { getGroupIconOption as getGroupVisual } from '../constants/groupIcons';
 
 const TRANSACTION_BLUE = '#4aa3ff';
-const GROUP_ICON_PREFIX = 'group-icon:';
-const GROUP_ICON_OPTIONS = [
-  { key: 'travel', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: '#5cc8ff' },
-  { key: 'home', icon: 'home', color: '#ffb347' },
-  { key: 'work', icon: 'briefcase', color: '#8f9bff' },
-  { key: 'friends', icon: 'users', color: '#00c17c' },
-  { key: 'couple', icon: 'heart', color: '#ff5c87' },
-  { key: 'school', icon: 'book-open', color: '#c78cff' },
-  { key: 'shopping', icon: 'shopping-bag', color: '#ff8f5c' },
-  { key: 'event', icon: 'music', color: '#ffd166' },
-  { key: 'other', icon: 'circle', color: '#b8b8b8' },
-];
-
 const GroupIcon = ({ option, size = 18 }) => {
   if (option.iconSet === 'MaterialCommunityIcons') {
     return <MaterialCommunityIcons name={option.icon} size={size} color={option.color} />;
@@ -38,21 +27,6 @@ const ExpenseCategoryIcon = ({ visual, size = 18 }) => {
   }
 
   return <Feather name={visual.icon} size={size} color={visual.color} />;
-};
-
-const getGroupVisual = (group = {}) => {
-  const description = group.description || group.Description || '';
-  if (description.startsWith(GROUP_ICON_PREFIX)) {
-    const key = description.replace(GROUP_ICON_PREFIX, '');
-    return GROUP_ICON_OPTIONS.find(option => option.key === key) || GROUP_ICON_OPTIONS[3];
-  }
-
-  const name = (group.name || group.Name || '').toLocaleLowerCase('tr-TR');
-  if (/(tatil|seyahat|gezi|trip|travel|uçak|otel|italya)/.test(name)) return GROUP_ICON_OPTIONS[0];
-  if (/(ev|home|kira|apartman|oda)/.test(name)) return GROUP_ICON_OPTIONS[1];
-  if (/(iş|work|ofis|office|şirket|ekip)/.test(name)) return GROUP_ICON_OPTIONS[2];
-  if (/(okul|school|ders|kurs)/.test(name)) return GROUP_ICON_OPTIONS.find(option => option.key === 'school');
-  return GROUP_ICON_OPTIONS[3];
 };
 
 export default function TransactionsScreen() {
@@ -79,7 +53,7 @@ export default function TransactionsScreen() {
         groupList.map(async (group) => {
           const groupExpenses = await apiFetch(`/api/Split/groups/${group.id}/expenses`).catch(() => []);
           return (Array.isArray(groupExpenses) ? groupExpenses : [])
-            .filter((expense) => Number(expense.userId ?? expense.UserId) === Number(userId))
+            .filter((expense) => Number(expense.paidByUserId) === Number(userId))
             .map((expense) => ({
               ...expense,
               groupId: group.id,
@@ -202,7 +176,7 @@ export default function TransactionsScreen() {
             <Text style={styles.expenseDate}>{formatDate(item.date)}</Text>
           </View>
           <View style={styles.amountContainer}>
-            <Text style={styles.amount}>₺{amount.toFixed(2)}</Text>
+            <Text style={styles.amount}>{formatMoney(amount, item.currency)}</Text>
           </View>
         </View>
 

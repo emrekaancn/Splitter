@@ -8,7 +8,7 @@ const spring = {
   mass: 0.65,
 };
 
-export default function SpringPressable({ children, onPress, style }) {
+export default function SpringPressable({ children, onPress, style, disabled = false }) {
   return (
     <motion.div
       style={{ width: '100%', borderRadius: 26, transformOrigin: 'center' }}
@@ -16,7 +16,7 @@ export default function SpringPressable({ children, onPress, style }) {
       whileTap={{ scale: 1.1}}
       transition={spring}
     >
-      <Pressable style={style} onPress={onPress}>
+      <Pressable style={style} onPress={onPress} disabled={disabled}>
         {children}
       </Pressable>
     </motion.div>

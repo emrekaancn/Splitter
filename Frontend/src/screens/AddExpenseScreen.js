@@ -1,51 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, Image,
   StyleSheet, Alert, ScrollView, Modal, Pressable
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import SpringPressable from '../components/SpringPressable';
 import { theme } from '../theme.js';
 import { useAuth } from '../contexts/AuthContext';
-import { apiFetch, resolveApiUrl } from '../api/client';
+import { apiFetch } from '../api/client';
+import { getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
+import { DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
+import { formatMoney, parseAmount, toAmountInput } from '../utils/money';
 
-const DEFAULT_CURRENCY_STORAGE_KEY = 'defaultExpenseCurrency';
-const GROUP_ICON_PREFIX = 'group-icon:';
-const GROUP_ICON_OPTIONS = [
-  { key: 'travel', label: 'Seyahat', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: '#5cc8ff' },
-  { key: 'home', label: 'Ev', icon: 'home', color: '#ffb347' },
-  { key: 'work', label: 'İş', icon: 'briefcase', color: '#8f9bff' },
-  { key: 'friends', label: 'Arkadaş', icon: 'users', color: '#00c17c' },
-  { key: 'couple', label: 'Partner', icon: 'heart', color: '#ff5c87' },
-  { key: 'school', label: 'Okul', icon: 'book-open', color: '#c78cff' },
-  { key: 'shopping', label: 'Alışveriş', icon: 'shopping-bag', color: '#ff8f5c' },
-  { key: 'event', label: 'Etkinlik', icon: 'music', color: '#ffd166' },
-  { key: 'other', label: 'Other', icon: 'circle', color: '#b8b8b8' },
-];
-const CURRENCIES = [
-  { code: 'AUD', label: 'Avustralya Doları', symbol: 'A$' },
-  { code: 'BRL', label: 'Brezilya Reali', symbol: 'R$' },
-  { code: 'CAD', label: 'Kanada Doları', symbol: 'C$' },
-  { code: 'CHF', label: 'İsviçre Frangı', symbol: 'CHF' },
-  { code: 'CNY', label: 'Çin Yuanı', symbol: '¥' },
-  { code: 'EUR', label: 'Euro', symbol: '€' },
-  { code: 'GBP', label: 'İngiliz Sterlini', symbol: '£' },
-  { code: 'HKD', label: 'Hong Kong Doları', symbol: 'HK$' },
-  { code: 'INR', label: 'Hindistan Rupisi', symbol: '₹' },
-  { code: 'JPY', label: 'Japon Yeni', symbol: '¥' },
-  { code: 'KRW', label: 'Güney Kore Wonu', symbol: '₩' },
-  { code: 'MXN', label: 'Meksika Pesosu', symbol: 'MX$' },
-  { code: 'NOK', label: 'Norveç Kronu', symbol: 'kr' },
-  { code: 'NZD', label: 'Yeni Zelanda Doları', symbol: 'NZ$' },
-  { code: 'PLN', label: 'Polonya Zlotisi', symbol: 'zł' },
-  { code: 'SAR', label: 'Suudi Arabistan Riyali', symbol: '﷼' },
-  { code: 'SEK', label: 'İsveç Kronu', symbol: 'kr' },
-  { code: 'SGD', label: 'Singapur Doları', symbol: 'S$' },
-  { code: 'TRY', label: 'Türk Lirası', symbol: '₺', shortLabel: 'TL' },
-  { code: 'USD', label: 'Amerikan Doları', symbol: '$' },
-];
 const CATEGORY_GROUPS = [
   { key: 'transport', title: 'Ulaşım', icon: 'navigation', color: '#22d3ee', options: ['Araba', 'Taksi', 'Otobüs', 'Metro', 'Tren', 'Uçak', 'Yakıt', 'Otopark', 'Other'] },
   { key: 'home', title: 'Home', icon: 'home', color: '#f59e0b', options: ['Kira', 'Fatura', 'Tamir', 'Mobilya', 'Temizlik', 'Aidat', 'Bahçe', 'Other'] },
@@ -77,65 +44,173 @@ const GroupTypeIcon = ({ option, size, color }) => {
   return <Feather name={option.icon} size={size} color={color} />;
 };
 
-const getGroupIconOption = (group) => {
-  const description = group?.description || group?.Description || '';
-  if (description.startsWith(GROUP_ICON_PREFIX)) {
-    const key = description.replace(GROUP_ICON_PREFIX, '');
-    return GROUP_ICON_OPTIONS.find(option => option.key === key) || GROUP_ICON_OPTIONS[3];
-  }
+const SPLIT_TYPES = [
+  { key: 'equal', label: 'Eşit', hint: 'Seçilen kişiler arasında eşit bölünür.' },
+  { key: 'exact', label: 'Tutar', hint: 'Her kişinin payını tutar olarak gir; toplam harcamaya eşit olmalı.' },
+  { key: 'percentage', label: 'Yüzde', hint: 'Her kişinin yüzdesini gir; toplam 100 olmalı.' },
+  { key: 'shares', label: 'Pay', hint: 'Pay oranı gir: 2 pay alan, 1 pay alanın iki katını öder.' },
+];
 
-  const name = (group?.name || '').toLocaleLowerCase('tr-TR');
-  if (/(tatil|seyahat|gezi|trip|travel|uçak|otel|italya)/.test(name)) return GROUP_ICON_OPTIONS[0];
-  if (/(ev|home|kira|apartman|oda)/.test(name)) return GROUP_ICON_OPTIONS[1];
-  if (/(iş|work|ofis|office|şirket|ekip)/.test(name)) return GROUP_ICON_OPTIONS[2];
-  if (/(okul|school|ders|kurs)/.test(name)) return GROUP_ICON_OPTIONS.find(option => option.key === 'school');
-  return GROUP_ICON_OPTIONS[3];
+// "12,5" / "12.5" → 12.5; geçersizse NaN
+const parseNumber = (text) => {
+  const normalized = String(text ?? '').trim().replace(',', '.');
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return NaN;
+  return Number(normalized);
 };
 
-const getGroupPhotoUri = (group) => {
-  const photoUrl = group?.photoUrl || group?.PhotoUrl;
-  if (!photoUrl) return null;
-  return resolveApiUrl(photoUrl);
+const formatNumberInput = (value) => String(Number(value)).replace('.', ',');
+
+// Backend ile aynı: kuruş üzerinden en büyük kalan yöntemi (yalnızca önizleme için).
+const allocateCents = (totalCents, weights) => {
+  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+  if (weightSum <= 0 || totalCents <= 0) return weights.map(() => 0);
+  const exact = weights.map(w => (totalCents * w) / weightSum);
+  const result = exact.map(Math.floor);
+  let leftover = totalCents - result.reduce((sum, c) => sum + c, 0);
+  exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .filter(item => weights[item.index] > 0)
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index)
+    .forEach(item => {
+      if (leftover > 0) {
+        result[item.index] += 1;
+        leftover -= 1;
+      }
+    });
+  return result;
+};
+
+const findCategoryGroupKey = (category) => {
+  const group = CATEGORY_GROUPS.find(item =>
+    item.options.includes(category) || category?.startsWith(`${item.title} - `));
+  return group?.key ?? null;
+};
+
+/** Seçili katılımcılar için kişi başı payları (kuruş) ve doğrulama özetini hesaplar. */
+const computeSplitPreview = ({ amountCents, splitType, participants, values, currencyCode }) => {
+  const shares = {};
+  if (participants.length === 0) {
+    return { shares, valid: false, summary: 'En az bir kişi seçmelisin.' };
+  }
+
+  if (splitType === 'equal') {
+    const cents = allocateCents(amountCents, participants.map(() => 1));
+    participants.forEach((p, i) => { shares[p.id] = cents[i]; });
+    return { shares, valid: amountCents > 0, summary: null };
+  }
+
+  if (splitType === 'exact') {
+    let sum = 0;
+    let allValid = true;
+    participants.forEach(p => {
+      const value = parseAmount(values[p.id]);
+      if (Number.isFinite(value)) {
+        shares[p.id] = Math.round(value * 100);
+        sum += shares[p.id];
+      } else {
+        shares[p.id] = null;
+        allValid = false;
+      }
+    });
+    const remaining = amountCents - sum;
+    if (!allValid) return { shares, valid: false, summary: 'Her kişi için geçerli bir tutar gir.' };
+    if (remaining === 0) return { shares, valid: amountCents > 0, summary: 'Tutarlar harcamayla eşleşiyor.' };
+    return {
+      shares,
+      valid: false,
+      summary: remaining > 0
+        ? `Dağıtılacak: ${formatMoney(remaining / 100, currencyCode)}`
+        : `Fazla: ${formatMoney(-remaining / 100, currencyCode)}`,
+    };
+  }
+
+  const weights = participants.map(p => parseNumber(values[p.id]));
+  if (weights.some(w => !Number.isFinite(w))) {
+    participants.forEach(p => { shares[p.id] = null; });
+    return {
+      shares,
+      valid: false,
+      summary: splitType === 'percentage' ? 'Her kişi için bir yüzde gir.' : 'Her kişi için bir pay gir.',
+    };
+  }
+
+  const cents = allocateCents(amountCents, weights);
+  participants.forEach((p, i) => { shares[p.id] = cents[i]; });
+  const total = weights.reduce((sum, w) => sum + w, 0);
+
+  if (splitType === 'percentage') {
+    const ok = Math.abs(total - 100) <= 0.01;
+    return {
+      shares,
+      valid: ok && amountCents > 0,
+      summary: ok ? 'Yüzdeler tamam (%100).' : `Yüzdelerin toplamı %${formatNumberInput(Math.round(total * 100) / 100)} — 100 olmalı.`,
+    };
+  }
+
+  return {
+    shares,
+    valid: total > 0 && amountCents > 0,
+    summary: total > 0 ? `Toplam ${formatNumberInput(total)} pay` : 'En az bir kişinin payı sıfırdan büyük olmalı.',
+  };
 };
 
 export default function AddExpenseScreen({ route, navigation }) {
   const { user } = useAuth();
+  const userId = user?.id ?? user?.Id ?? user?.userId;
   const initialGroupId = route.params?.groupId;
+  const editingExpenseId = route.params?.expenseId ?? null;
+  const isEditing = editingExpenseId != null;
+
   const [groups, setGroups] = useState([]);
   const [selectedGroupId, setSelectedGroupId] = useState(initialGroupId ?? null);
   const [showGroupDropdown, setShowGroupDropdown] = useState(false);
-  const [showCurrencyDropdown, setShowCurrencyDropdown] = useState(false);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
   const [selectedCategoryGroupKey, setSelectedCategoryGroupKey] = useState(CATEGORY_GROUPS[0].key);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState('');
   const [categoryGroupKey, setCategoryGroupKey] = useState(null);
-  const [currencyCode, setCurrencyCode] = useState('TRY');
+  const [members, setMembers] = useState([]);
+  const [paidByUserId, setPaidByUserId] = useState(null);
+  const [splitType, setSplitType] = useState('equal');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [splitValues, setSplitValues] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [loadingExpense, setLoadingExpense] = useState(isEditing);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [successExpense, setSuccessExpense] = useState(null);
-  const selectedCurrency = CURRENCIES.find(currency => currency.code === currencyCode) || CURRENCIES.find(currency => currency.code === 'TRY');
+
   const selectedGroup = groups.find(group => group.id === selectedGroupId);
+  const currencyCode = selectedGroup?.currency || DEFAULT_CURRENCY;
+  const currency = getCurrency(currencyCode);
   const selectedCategoryGroup = CATEGORY_GROUPS.find(group => group.key === selectedCategoryGroupKey) || CATEGORY_GROUPS[0];
   const committedCategoryGroup = CATEGORY_GROUPS.find(group => group.key === categoryGroupKey);
   const selectedCategoryLabel = category || 'Kategori seçin';
+  const currentSplitType = SPLIT_TYPES.find(type => type.key === splitType) || SPLIT_TYPES[0];
+  const participants = useMemo(
+    () => members.filter(member => selectedIds.includes(member.id)),
+    [members, selectedIds]
+  );
+  const allSelected = members.length > 0 && participants.length === members.length;
+
+  const parsedAmount = parseAmount(amount);
+  const amountCents = Number.isFinite(parsedAmount) ? Math.round(parsedAmount * 100) : 0;
+  const preview = useMemo(
+    () => computeSplitPreview({ amountCents, splitType, participants, values: splitValues, currencyCode }),
+    [amountCents, splitType, participants, splitValues, currencyCode]
+  );
 
   useEffect(() => {
     fetchGroups();
-    loadDefaultCurrency();
-  }, [user?.id]);
+    if (isEditing) loadExpense();
+  }, [userId]);
 
-  const loadDefaultCurrency = async () => {
-    try {
-      const storedCurrency = await AsyncStorage.getItem(DEFAULT_CURRENCY_STORAGE_KEY);
-      if (storedCurrency && CURRENCIES.some(currency => currency.code === storedCurrency)) {
-        setCurrencyCode(storedCurrency);
-      }
-    } catch (_) {}
-  };
+  useEffect(() => {
+    if (selectedGroupId) fetchMembers(selectedGroupId);
+    else setMembers([]);
+  }, [selectedGroupId]);
 
   const fetchGroups = async () => {
-    const userId = user?.id ?? user?.Id ?? user?.userId;
     if (!userId) {
       setGroups([]);
       setSelectedGroupId(null);
@@ -161,19 +236,76 @@ export default function AddExpenseScreen({ route, navigation }) {
     }
   };
 
+  const fetchMembers = async (groupId) => {
+    try {
+      const data = await apiFetch(`/api/Split/groups/${groupId}/members`);
+      const list = Array.isArray(data) ? data : [];
+      setMembers(list);
+
+      // Yeni harcamada varsayılan: ödeyen ben, herkes arasında eşit.
+      if (!isEditing) {
+        const ids = list.map(member => member.id);
+        setPaidByUserId(ids.includes(userId) ? userId : ids[0] ?? null);
+        setSelectedIds(ids);
+        setSplitValues({});
+      }
+    } catch (e) {
+      setMembers([]);
+      Alert.alert('Hata', e.message || 'Grup üyeleri yüklenemedi');
+    }
+  };
+
+  const loadExpense = async () => {
+    try {
+      const expense = await apiFetch(`/api/Split/groups/${initialGroupId}/expenses/${editingExpenseId}`);
+      const type = expense.splitType || 'equal';
+      setAmount(toAmountInput(expense.amount));
+      setCategory(expense.category || '');
+      setCategoryGroupKey(findCategoryGroupKey(expense.category));
+      setDescription(expense.description || '');
+      setPaidByUserId(expense.paidByUserId);
+      setSplitType(type);
+      setSelectedIds((expense.shares || []).map(share => share.userId));
+      setSplitValues(Object.fromEntries(
+        (expense.shares || [])
+          .filter(share => share.value !== null && share.value !== undefined)
+          .map(share => [share.userId, type === 'exact' ? toAmountInput(share.value) : formatNumberInput(share.value)])
+      ));
+    } catch (e) {
+      Alert.alert('Hata', e.message || 'Harcama yüklenemedi');
+      navigation.goBack();
+    } finally {
+      setLoadingExpense(false);
+    }
+  };
+
   const selectGroup = (groupId) => {
     setSelectedGroupId(groupId);
     setShowGroupDropdown(false);
   };
 
-  const selectCurrency = async (nextCurrencyCode) => {
-    setCurrencyCode(nextCurrencyCode);
-    setShowCurrencyDropdown(false);
-
-    try {
-      await AsyncStorage.setItem(DEFAULT_CURRENCY_STORAGE_KEY, nextCurrencyCode);
-    } catch (_) {}
+  const toggleParticipant = (memberId) => {
+    setSelectedIds(current => (
+      current.includes(memberId)
+        ? current.filter(id => id !== memberId)
+        : [...current, memberId]
+    ));
   };
+
+  const toggleAllParticipants = () => {
+    setSelectedIds(allSelected ? [] : members.map(member => member.id));
+  };
+
+  const changeSplitType = (nextType) => {
+    setSplitType(nextType);
+    setSplitValues({});
+  };
+
+  const setSplitValue = (memberId, text) => {
+    setSplitValues(current => ({ ...current, [memberId]: text }));
+  };
+
+  const memberLabel = (member) => (member.id === userId ? 'Ben' : (member.name || member.username));
 
   const selectCategory = (nextCategory) => {
     const groupTitle = selectedCategoryGroup.title;
@@ -197,37 +329,74 @@ export default function AddExpenseScreen({ route, navigation }) {
       : category === option;
   };
 
-  const addExpense = async () => {
+  const saveExpense = async () => {
+    if (saving) return;
+
     if (!selectedGroupId) {
-      Alert.alert('Hata', 'Geçersiz grup');
+      Alert.alert('Eksik bilgi', 'Bir grup seçmelisin.');
       return;
     }
 
-    if (!amount || !category.trim()) {
-      Alert.alert('Eksik bilgi', 'Grup, kategori ve tutar girilmeli');
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      Alert.alert('Geçersiz tutar', 'Tutarı 125,50 biçiminde gir.');
       return;
     }
+
+    if (!category.trim()) {
+      Alert.alert('Eksik bilgi', 'Bir kategori seçmelisin.');
+      return;
+    }
+
+    if (!paidByUserId) {
+      Alert.alert('Eksik bilgi', 'Harcamayı kimin ödediğini seçmelisin.');
+      return;
+    }
+
+    if (!preview.valid) {
+      Alert.alert('Bölüşüm tamamlanmadı', preview.summary || 'Bölüşümü kontrol et.');
+      return;
+    }
+
+    const body = {
+      amount: parsedAmount,
+      category: category.trim(),
+      description: description.trim() || null,
+      paidByUserId,
+      splitType,
+      participants: participants.map(member => ({
+        userId: member.id,
+        value: splitType === 'equal'
+          ? null
+          : splitType === 'exact'
+            ? parseAmount(splitValues[member.id])
+            : parseNumber(splitValues[member.id]),
+      })),
+    };
+
+    setSaving(true);
     try {
-      await apiFetch(`/api/Split/groups/${selectedGroupId}/expenses`, {
-        method: 'POST',
-        body: {
-          amount: parseFloat(amount.replace(',', '.')),
-          currency: currencyCode,
-          category: category.trim(),
-          description: description.trim() || null,
-        },
-        errorMessage: 'Harcama eklenemedi',
-      });
+      await apiFetch(
+        isEditing
+          ? `/api/Split/groups/${selectedGroupId}/expenses/${editingExpenseId}`
+          : `/api/Split/groups/${selectedGroupId}/expenses`,
+        {
+          method: isEditing ? 'PUT' : 'POST',
+          body,
+          errorMessage: isEditing ? 'Harcama güncellenemedi' : 'Harcama eklenemedi',
+        }
+      );
       setSuccessExpense({
-        amount,
-        currencySymbol: selectedCurrency?.symbol,
+        amount: parsedAmount,
+        currency: currencyCode,
         category,
         groupId: selectedGroupId,
         groupName: selectedGroup?.name || 'Grup',
       });
       setShowSuccessModal(true);
     } catch (e) {
-      Alert.alert('Hata', e.message || 'Harcama eklenemedi');
+      Alert.alert('Hata', e.message || (isEditing ? 'Harcama güncellenemedi' : 'Harcama eklenemedi'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -243,21 +412,24 @@ export default function AddExpenseScreen({ route, navigation }) {
             <Feather name="arrow-left" size={25} color="#fff" />
           </TouchableOpacity>
         )}
-        <Text style={styles.title}>Harcama Ekle</Text>
-        <Text style={styles.subtitle}>Grubunuza yeni bir harcama ekleyin</Text>
+        <Text style={styles.title}>{isEditing ? 'Harcamayı Düzenle' : 'Harcama Ekle'}</Text>
+        <Text style={styles.subtitle}>
+          {isEditing ? 'Tutarı, ödeyeni veya bölüşümü güncelle' : 'Kim ödedi, kimler arasında bölünecek?'}
+        </Text>
       </View>
 
       <View style={styles.form}>
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Hangi gruba eklenecek?</Text>
           <TouchableOpacity
-            style={styles.dropdown}
+            style={[styles.dropdown, isEditing && styles.dropdownDisabled]}
+            disabled={isEditing}
             onPress={() => setShowGroupDropdown(true)}
           >
             <Text style={styles.dropdownText}>
               {selectedGroupId ? groups.find(g => g.id === selectedGroupId)?.name || 'Grup seçin' : 'Grup seçin'}
             </Text>
-            <Text style={styles.dropdownArrow}>▼</Text>
+            {!isEditing && <Text style={styles.dropdownArrow}>▼</Text>}
           </TouchableOpacity>
         </View>
 
@@ -266,22 +438,16 @@ export default function AddExpenseScreen({ route, navigation }) {
           <View style={styles.inputWrapper}>
             <TextInput
               style={styles.input}
-              placeholder="0.00"
+              placeholder="0,00"
               placeholderTextColor={theme.textDim}
               keyboardType="decimal-pad"
               value={amount}
               onChangeText={setAmount}
             />
-            <TouchableOpacity
-              style={styles.currencyPill}
-              activeOpacity={0.78}
-              onPress={() => setShowCurrencyDropdown(true)}
-            >
-              <Text style={styles.currencyPillText}>
-                {selectedCurrency?.symbol}
-              </Text>
-              <Text style={styles.currencyPillArrow}>⌄</Text>
-            </TouchableOpacity>
+            <View style={styles.currencyPill}>
+              <Text style={styles.currencyPillText}>{currency.symbol}</Text>
+              <Text style={styles.currencyPillCode}>{currency.code}</Text>
+            </View>
           </View>
         </View>
 
@@ -334,10 +500,125 @@ export default function AddExpenseScreen({ route, navigation }) {
           </View>
         </View>
 
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Kim ödedi?</Text>
+          {members.length === 0 ? (
+            <Text style={styles.splitHint}>Grup üyeleri yükleniyor...</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              {members.map(member => {
+                const selected = member.id === paidByUserId;
+                return (
+                  <TouchableOpacity
+                    key={member.id}
+                    style={[styles.chip, selected && styles.chipSelected]}
+                    activeOpacity={0.78}
+                    onPress={() => setPaidByUserId(member.id)}
+                  >
+                    {selected && <Feather name="check" size={14} color={theme.onAccent} />}
+                    <Text style={[styles.chipText, selected && styles.chipTextSelected]} numberOfLines={1}>
+                      {memberLabel(member)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
+        </View>
+
+        <View style={styles.inputGroup}>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, styles.labelInline]}>Nasıl bölünsün?</Text>
+            {members.length > 0 && (
+              <TouchableOpacity onPress={toggleAllParticipants} activeOpacity={0.7}>
+                <Text style={styles.linkText}>{allSelected ? 'Seçimi temizle' : 'Herkesi seç'}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={styles.segment}>
+            {SPLIT_TYPES.map(type => {
+              const active = type.key === splitType;
+              return (
+                <TouchableOpacity
+                  key={type.key}
+                  style={[styles.segmentItem, active && styles.segmentItemActive]}
+                  activeOpacity={0.8}
+                  onPress={() => changeSplitType(type.key)}
+                >
+                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{type.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={styles.splitHint}>{currentSplitType.hint}</Text>
+
+          <View style={styles.participantList}>
+            {members.map((member, index) => {
+              const selected = selectedIds.includes(member.id);
+              const shareCents = preview.shares[member.id];
+              const valueSuffix = splitType === 'exact' ? currency.symbol : splitType === 'percentage' ? '%' : 'pay';
+
+              return (
+                <View
+                  key={member.id}
+                  style={[
+                    styles.participantRow,
+                    index === members.length - 1 && styles.participantRowLast,
+                  ]}
+                >
+                  <TouchableOpacity
+                    style={styles.participantToggle}
+                    activeOpacity={0.75}
+                    onPress={() => toggleParticipant(member.id)}
+                  >
+                    <View style={[styles.checkbox, selected && styles.checkboxOn]}>
+                      {selected && <Feather name="check" size={14} color={theme.onAccent} />}
+                    </View>
+                    <Text
+                      style={[styles.participantName, !selected && styles.participantNameOff]}
+                      numberOfLines={1}
+                    >
+                      {memberLabel(member)}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {selected && splitType !== 'equal' && (
+                    <View style={styles.valueInputWrap}>
+                      <TextInput
+                        style={styles.valueInput}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={theme.textDim}
+                        value={splitValues[member.id] ?? ''}
+                        onChangeText={(text) => setSplitValue(member.id, text)}
+                      />
+                      <Text style={styles.valueSuffix}>{valueSuffix}</Text>
+                    </View>
+                  )}
+
+                  <Text style={[styles.participantShare, !selected && styles.participantNameOff]}>
+                    {selected && shareCents !== null && shareCents !== undefined
+                      ? formatMoney(shareCents / 100, currencyCode)
+                      : '—'}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+
+          {preview.summary && (
+            <Text style={[styles.splitSummary, !preview.valid && styles.splitSummaryError]}>
+              {preview.summary}
+            </Text>
+          )}
+        </View>
+
         <View style={styles.buttonGlow}>
           <SpringPressable
-            style={styles.buttonPressable}
-            onPress={addExpense}
+            style={[styles.buttonPressable, (saving || loadingExpense) && styles.buttonDisabled]}
+            onPress={saveExpense}
+            disabled={saving || loadingExpense}
           >
             <LinearGradient
               colors={['#07442aff', '#00d98a', '#00a86b']}
@@ -346,8 +627,12 @@ export default function AddExpenseScreen({ route, navigation }) {
               style={styles.button}
             >
               <View style={styles.buttonCopy}>
-                <Text style={styles.buttonText}>Harcamayı Ekle</Text>
-                <Text style={styles.buttonSubtext}>Gruba hemen yansıt</Text>
+                <Text style={styles.buttonText}>
+                  {saving ? 'Kaydediliyor...' : isEditing ? 'Değişiklikleri Kaydet' : 'Harcamayı Ekle'}
+                </Text>
+                <Text style={styles.buttonSubtext}>
+                  {formatMoney(amountCents / 100, currencyCode)} · {participants.length} kişi
+                </Text>
               </View>
               <View style={styles.buttonIconBubble}>
                 <Text style={styles.buttonIcon}>+</Text>
@@ -428,56 +713,6 @@ export default function AddExpenseScreen({ route, navigation }) {
                   );
                 })
               )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={showCurrencyDropdown}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setShowCurrencyDropdown(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <Pressable style={styles.modalBackdropPressable} onPress={() => setShowCurrencyDropdown(false)} />
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Para Birimi Seç</Text>
-              <TouchableOpacity
-                style={styles.modalCloseButton}
-                onPress={() => setShowCurrencyDropdown(false)}
-              >
-                <Text style={styles.modalCloseText}>×</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={styles.modalScroll} nestedScrollEnabled>
-              {CURRENCIES.map(currency => (
-                <TouchableOpacity
-                  key={currency.code}
-                  style={[
-                    styles.modalOption,
-                    currencyCode === currency.code && styles.modalOptionSelected
-                  ]}
-                  onPress={() => selectCurrency(currency.code)}
-                >
-                  <View style={styles.modalOptionContent}>
-                    <View style={styles.currencySymbol}>
-                      <Text style={styles.currencySymbolText}>{currency.symbol}</Text>
-                    </View>
-                    <View style={styles.modalOptionTextContainer}>
-                      <Text style={[
-                        styles.modalOptionText,
-                        currencyCode === currency.code && styles.modalOptionTextSelected
-                      ]}>{currency.code}</Text>
-                      <Text style={styles.modalOptionSubtext}>{currency.label}</Text>
-                    </View>
-                    {currencyCode === currency.code && (
-                      <Text style={styles.modalOptionCheck}>✓</Text>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              ))}
             </ScrollView>
           </View>
         </View>
@@ -567,9 +802,11 @@ export default function AddExpenseScreen({ route, navigation }) {
             <View style={styles.successIcon}>
               <Text style={styles.successIconText}>✓</Text>
             </View>
-            <Text style={styles.successTitle}>Harcama başarıyla eklendi</Text>
+            <Text style={styles.successTitle}>
+              {isEditing ? 'Harcama güncellendi' : 'Harcama başarıyla eklendi'}
+            </Text>
             <Text style={styles.successSub}>
-              {successExpense?.category} • {successExpense?.currencySymbol}{successExpense?.amount}
+              {successExpense?.category} • {formatMoney(successExpense?.amount, successExpense?.currency)}
             </Text>
             <Text style={styles.successGroup}>{successExpense?.groupName}</Text>
 
@@ -589,6 +826,10 @@ export default function AddExpenseScreen({ route, navigation }) {
                 activeOpacity={0.82}
                 onPress={() => {
                   setShowSuccessModal(false);
+                  if (isEditing) {
+                    navigation.goBack();
+                    return;
+                  }
                   navigation.replace('GroupDetail', {
                     groupId: successExpense?.groupId,
                     groupName: successExpense?.groupName,
@@ -723,10 +964,182 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '900',
   },
-  currencyPillArrow: {
+  currencyPillCode: {
     color: theme.accent,
-    fontSize: 17,
+    fontSize: 11,
     fontWeight: '800',
+  },
+  dropdownDisabled: {
+    opacity: 0.6,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  labelInline: {
+    marginBottom: 0,
+  },
+  linkText: {
+    color: theme.accent,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  chipRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  chipSelected: {
+    backgroundColor: theme.accent,
+    borderColor: theme.accent,
+  },
+  chipText: {
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '700',
+    maxWidth: 140,
+  },
+  chipTextSelected: {
+    color: theme.onAccent,
+    fontWeight: '900',
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: theme.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.border,
+    padding: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentItemActive: {
+    backgroundColor: theme.accent,
+  },
+  segmentText: {
+    color: theme.textSub,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  segmentTextActive: {
+    color: theme.onAccent,
+  },
+  splitHint: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 18,
+    marginTop: 8,
+  },
+  participantList: {
+    marginTop: 12,
+    backgroundColor: theme.card,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: theme.border,
+    overflow: 'hidden',
+  },
+  participantRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.border,
+    gap: 10,
+  },
+  participantRowLast: {
+    borderBottomWidth: 0,
+  },
+  participantToggle: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: theme.textSub,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: {
+    backgroundColor: theme.accent,
+    borderColor: theme.accent,
+  },
+  participantName: {
+    flex: 1,
+    color: theme.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  participantNameOff: {
+    color: theme.textDim,
+  },
+  valueInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: theme.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingHorizontal: 8,
+    minWidth: 86,
+  },
+  valueInput: {
+    flex: 1,
+    color: theme.text,
+    fontSize: 14,
+    fontWeight: '700',
+    paddingVertical: 8,
+    textAlign: 'right',
+  },
+  valueSuffix: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '800',
+    marginLeft: 4,
+  },
+  participantShare: {
+    minWidth: 84,
+    textAlign: 'right',
+    color: theme.accent,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  splitSummary: {
+    color: theme.accent,
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 10,
+  },
+  splitSummaryError: {
+    color: theme.amber,
+  },
+  buttonDisabled: {
+    opacity: 0.6,
   },
   categoryDescriptionRow: {
     backgroundColor: theme.card,
@@ -975,22 +1388,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  currencySymbol: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: theme.accentGlow || 'rgba(0, 193, 124, 0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
-    borderWidth: 1,
-    borderColor: theme.accent + '33',
-  },
-  currencySymbolText: {
-    fontSize: 16,
-    color: theme.accent,
-    fontWeight: '900',
-  },
   modalOptionTextContainer: {
     flex: 1,
   },
@@ -1178,7 +1575,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   successPrimaryText: {
-    color: '#063826',
+    color: theme.onAccent,
     fontSize: 14,
     fontWeight: '900',
   },

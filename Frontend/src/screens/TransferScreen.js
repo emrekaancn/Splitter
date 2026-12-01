@@ -7,6 +7,7 @@ import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
+import { formatMoney } from '../utils/money';
 import { apiFetch } from '../api/client';
 
 export default function TransferScreen() {
@@ -100,7 +101,9 @@ export default function TransferScreen() {
               <View style={styles.transferHeader}>
                 <View style={styles.transferInfo}>
                   <Text style={styles.transferGroup}>{transfer.groupName}</Text>
-                  <Text style={styles.transferDate}>{formatDate(transfer.date)}</Text>
+                  <Text style={styles.transferDate}>
+                    {formatDate(transfer.date)}{transfer.status === 'pending' ? ' · Onay bekliyor' : ''}
+                  </Text>
                 </View>
                 <View style={[
                   styles.amountContainer,
@@ -110,7 +113,7 @@ export default function TransferScreen() {
                     styles.amount,
                     transfer.type === 'incoming' ? styles.incomingText : styles.outgoingText
                   ]}>
-                    {transfer.type === 'incoming' ? '+' : '-'}₺{transfer.amount.toFixed(2)}
+                    {transfer.type === 'incoming' ? '+' : '-'}{formatMoney(transfer.amount, transfer.currency)}
                   </Text>
                 </View>
               </View>
