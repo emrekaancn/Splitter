@@ -9,10 +9,17 @@ using Split.Security;
 using Split.Services;
 
 var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development";
+var contentRoot = Directory.GetCurrentDirectory();
+
+// Yüklenen grup fotoğrafları wwwroot/uploads altında; klasör yoksa statik dosya sağlayıcısı boş kalır.
+var webRoot = Path.Combine(contentRoot, "wwwroot");
+Directory.CreateDirectory(webRoot);
+
 var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
 {
     Args = args,
-    ContentRootPath = Directory.GetCurrentDirectory(),
+    ContentRootPath = contentRoot,
+    WebRootPath = webRoot,
     EnvironmentName = environmentName
 });
 

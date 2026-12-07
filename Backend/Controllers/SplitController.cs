@@ -67,6 +67,27 @@ public class SplitController : ApiControllerBase
         return Created($"/api/split/groups/{group.Id}", ToGroupDto(created));
     }
 
+    // GET api/split/groups/{groupId}
+    [HttpGet("groups/{groupId}")]
+    public IActionResult GetGroup(int groupId)
+    {
+        if (!_context.IsGroupMember(groupId, CurrentUserId))
+            return GroupNotFound();
+
+        var group = _context.Groups
+            .Include(g => g.Members).ThenInclude(m => m.User)
+            .FirstOrDefault(g => g.Id == groupId);
+        if (group == null) return GroupNotFound();
+
+        var dto = ToGroupDto(group);
+        return Ok(new
+        {
+            dto.id, dto.name, dto.description, dto.createdAt, dto.deadlineAt, dto.photoUrl,
+            dto.currency, dto.isExpired, dto.memberCount, dto.members,
+            isAdmin = _context.IsGroupAdmin(groupId, CurrentUserId)
+        });
+    }
+
     // POST api/split/groups/{groupId}/photo
     [HttpPost("groups/{groupId}/photo")]
     public async Task<IActionResult> UploadGroupPhoto(int groupId, [FromBody] GroupPhotoUploadRequest request)
@@ -95,8 +116,16 @@ public class SplitController : ApiControllerBase
         var filePath = Path.Combine(uploadDir, fileName);
         await System.IO.File.WriteAllBytesAsync(filePath, safetyResult.Bytes);
 
+        var previousPhotoUrl = group.PhotoUrl;
         group.PhotoUrl = $"/uploads/groups/{fileName}";
         await _context.SaveChangesAsync();
+
+        // Eski fotoğraf dosyasını temizle (yalnızca kendi upload klasörümüzdeyse).
+        if (previousPhotoUrl?.StartsWith("/uploads/groups/", StringComparison.Ordinal) == true)
+        {
+            var previousPath = Path.Combine(uploadDir, Path.GetFileName(previousPhotoUrl));
+            if (System.IO.File.Exists(previousPath)) System.IO.File.Delete(previousPath);
+        }
 
         return Ok(new { photoUrl = group.PhotoUrl });
     }
@@ -111,9 +140,11 @@ public class SplitController : ApiControllerBase
             .Include(g => g.Members)
                 .ThenInclude(m => m.User)
             .Where(g => g.Members.Any(m => m.UserId == userId))
-            .Where(g => g.DeadlineAt == null || g.DeadlineAt > DateTime.UtcNow)
             .ToList()
             .Select(ToGroupDto)
+            // Süresi dolan gruplar listeden kaybolmaz; aktifler önce gelir.
+            .OrderBy(g => g.isExpired)
+            .ThenByDescending(g => g.createdAt)
             .ToList();
 
         return Ok(groups);
@@ -352,7 +383,7 @@ public class SplitController : ApiControllerBase
         if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var ledger = await _ledgerService.BuildAsync(groupId);
+        var ledger = await _ledgerService.BuildAsync(groupId, CurrentUserId);
         if (ledger == null) return GroupNotFound();
 
         return Ok(ledger);
@@ -365,7 +396,7 @@ public class SplitController : ApiControllerBase
         if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var ledger = await _ledgerService.BuildAsync(groupId);
+        var ledger = await _ledgerService.BuildAsync(groupId, CurrentUserId);
         if (ledger == null) return GroupNotFound();
 
         var member = ledger.Members.FirstOrDefault(m => m.UserId == userId);
@@ -391,7 +422,7 @@ public class SplitController : ApiControllerBase
         if (!await _context.IsGroupMemberAsync(groupId, CurrentUserId))
             return GroupNotFound();
 
-        var ledger = await _ledgerService.BuildAsync(groupId);
+        var ledger = await _ledgerService.BuildAsync(groupId, CurrentUserId);
         if (ledger == null) return GroupNotFound();
 
         return Ok(ledger.Transfers);
@@ -431,6 +462,13 @@ public class SplitController : ApiControllerBase
 
         var description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         if (description is { Length: > 500 }) return "Açıklama en fazla 500 karakter olabilir";
+
+        var deadlineAt = await _context.Groups
+            .Where(g => g.Id == expense.GroupId)
+            .Select(g => g.DeadlineAt)
+            .FirstOrDefaultAsync();
+        if (IsExpired(deadlineAt))
+            return "Bu grubun süresi doldu; harcama eklenemez veya değiştirilemez. Ödemeler kaydedilmeye devam edebilir.";
 
         var memberIds = await _context.GroupMembers
             .Where(gm => gm.GroupId == expense.GroupId)
@@ -531,7 +569,9 @@ public class SplitController : ApiControllerBase
             .ToList()
     };
 
-    private static object ToGroupDto(Group group) => new
+    private static bool IsExpired(DateTime? deadlineAt) => deadlineAt.HasValue && deadlineAt.Value <= DateTime.UtcNow;
+
+    private static GroupDto ToGroupDto(Group group) => new()
     {
         id = group.Id,
         name = group.Name,
@@ -540,10 +580,11 @@ public class SplitController : ApiControllerBase
         deadlineAt = group.DeadlineAt,
         photoUrl = group.PhotoUrl,
         currency = group.Currency,
+        isExpired = IsExpired(group.DeadlineAt),
         memberCount = group.Members.Count,
         members = group.Members
             .OrderBy(m => m.JoinedAt)
-            .Select(m => new
+            .Select(m => new GroupMemberDto
             {
                 userId = m.UserId,
                 name = m.User?.Name ?? "",
@@ -640,6 +681,29 @@ public class SplitController : ApiControllerBase
 // Request DTO'ları
 public record AddMemberRequest(int UserId);
 public record CreateGroupRequest(string Name, string? Description, DateTime? DeadlineAt, string? Currency);
+public class GroupMemberDto
+{
+    public int userId { get; init; }
+    public string name { get; init; } = "";
+    public string username { get; init; } = "";
+    public string? avatarKey { get; init; }
+    public DateTime joinedAt { get; init; }
+}
+
+public class GroupDto
+{
+    public int id { get; init; }
+    public string name { get; init; } = "";
+    public string? description { get; init; }
+    public DateTime createdAt { get; init; }
+    public DateTime? deadlineAt { get; init; }
+    public string? photoUrl { get; init; }
+    public string currency { get; init; } = Currencies.Default;
+    public bool isExpired { get; init; }
+    public int memberCount { get; init; }
+    public List<GroupMemberDto> members { get; init; } = new();
+}
+
 public record ExpenseParticipantRequest(int UserId, decimal? Value);
 public record SaveExpenseRequest(
     decimal Amount,

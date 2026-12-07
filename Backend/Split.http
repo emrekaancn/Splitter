@@ -59,7 +59,28 @@ Content-Type: application/json
   "avatarKey": "smiley-mint"
 }
 
+### ---------- Ben ----------
+
+# Tüm gruplardaki bakiyem + kime ne borçluyum / kim bana borçlu
+GET {{host}}/api/me/balances
+Authorization: Bearer {{token}}
+
+###
+# IBAN (boş gönderilirse silinir). Yalnızca sana borçlu grup arkadaşlarına gösterilir.
+PUT {{host}}/api/auth/me/iban
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "iban": "TR33 0006 1005 1978 6457 8413 26"
+}
+
 ### ---------- Gruplar ----------
+
+GET {{host}}/api/Split/groups/{{groupId}}
+Authorization: Bearer {{token}}
+
+###
 
 POST {{host}}/api/Split/groups
 Authorization: Bearer {{token}}
@@ -264,5 +285,5 @@ Authorization: Bearer {{token}}
 
 ### ---------- Aktivite ----------
 
-GET {{host}}/api/activity/user/{{userId}}?view=week
+GET {{host}}/api/activity/user/{{userId}}?view=week&tzOffset=-180
 Authorization: Bearer {{token}}

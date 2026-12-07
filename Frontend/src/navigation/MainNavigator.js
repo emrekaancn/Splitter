@@ -16,6 +16,7 @@ import GroupDetailScreen from '../screens/GroupDetailScreen';
 import AddExpenseScreen from '../screens/AddExpenseScreen';
 import AddFriendScreen from '../screens/AddFriendScreen';
 import TransfersScreen from '../screens/TransfersScreen';
+import BalancesScreen from '../screens/BalancesScreen';
 import AccountScreen from '../screens/AccountScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { apiFetch } from '../api/client';
@@ -209,6 +210,11 @@ const MainNavigator = () => {
       <Stack.Screen
         name="Transfers"
         component={TransfersScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="Balances"
+        component={BalancesScreen}
         options={{ headerShown: false }}
       />
       <Stack.Screen

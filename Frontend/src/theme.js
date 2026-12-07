@@ -25,6 +25,22 @@ export const theme = {
   textSub: '#888888',
   textDim: '#444444',
 
+  // Avatar renkleri (backend AuthController.AllowedAvatarKeys ile aynı anahtarlar)
+  avatar: {
+    mint: '#00c17c',
+    coral: '#ff7a59',
+    blue: '#5c9dff',
+    amber: '#ffb347',
+    violet: '#9b7bff',
+    pink: '#ff5c87',
+    lime: '#a3e635',
+    cyan: '#22d3ee',
+    lilac: '#c4a7ff',
+    sky: '#7dd3fc',
+    orange: '#fb923c',
+    yellow: '#facc15',
+  },
+
   // Tab
   tabBg: '#111111',
   tabActive: '#00c17c',

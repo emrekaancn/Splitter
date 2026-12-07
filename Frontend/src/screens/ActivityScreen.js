@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   RefreshControl, ActivityIndicator, Alert, Dimensions
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { apiFetch } from '../api/client';
+import { formatMoney } from '../utils/money';
 
 const { width } = Dimensions.get('window');
 
@@ -25,9 +27,9 @@ export default function ActivityScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     fetchActivityData();
-  }, [viewMode, userId]);
+  }, [viewMode, userId]));
 
   const fetchActivityData = async () => {
     if (!userId) {
@@ -39,7 +41,9 @@ export default function ActivityScreen() {
 
     setLoading(true);
     try {
-      const data = await apiFetch(`/api/activity/user/${userId}?view=${viewMode}`);
+      // Gün/hafta sınırları cihazın saat diliminde hesaplansın.
+      const tzOffset = new Date().getTimezoneOffset();
+      const data = await apiFetch(`/api/activity/user/${userId}?view=${viewMode}&tzOffset=${tzOffset}`);
       setActivityData(Array.isArray(data) ? data : []);
     } catch (error) {
       console.log('Activity fetch error:', error);
@@ -163,11 +167,11 @@ export default function ActivityScreen() {
         <View style={styles.summaryRow}>
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Toplam Gelir</Text>
-            <Text style={styles.summaryValueIncome}>₺{totalIncome.toFixed(2)}</Text>
+            <Text style={styles.summaryValueIncome}>{formatMoney(totalIncome)}</Text>
           </View>
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Payına Düşen</Text>
-            <Text style={styles.summaryValueExpense}>₺{totalExpenses.toFixed(2)}</Text>
+            <Text style={styles.summaryValueExpense}>{formatMoney(totalExpenses)}</Text>
           </View>
         </View>
         <View style={styles.netRow}>
@@ -176,7 +180,7 @@ export default function ActivityScreen() {
             styles.netValue,
             netAmount >= 0 ? styles.netPositive : styles.netNegative
           ]}>
-            {netAmount >= 0 ? '+' : ''}₺{netAmount.toFixed(2)}
+            {formatMoney(netAmount, 'TRY', { signed: true })}
           </Text>
         </View>
       </View>

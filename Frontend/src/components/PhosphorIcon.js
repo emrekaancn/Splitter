@@ -66,8 +66,33 @@ import { WalletIcon as Wallet } from 'phosphor-react-native/src/icons/Wallet';
 import { WarningCircleIcon as WarningCircle } from 'phosphor-react-native/src/icons/WarningCircle';
 import { XIcon as X } from 'phosphor-react-native/src/icons/X';
 import { ChatTextIcon as ChatText } from 'phosphor-react-native/src/icons/ChatText';
+import { SmileyIcon as Smiley } from 'phosphor-react-native/src/icons/Smiley';
+import { SmileyWinkIcon as SmileyWink } from 'phosphor-react-native/src/icons/SmileyWink';
+import { HeadphonesIcon as Headphones } from 'phosphor-react-native/src/icons/Headphones';
+import { CoffeeIcon as Coffee } from 'phosphor-react-native/src/icons/Coffee';
+import { RocketIcon as Rocket } from 'phosphor-react-native/src/icons/Rocket';
+import { FlowerIcon as Flower } from 'phosphor-react-native/src/icons/Flower';
+import { GameControllerIcon as GameController } from 'phosphor-react-native/src/icons/GameController';
+import { PlanetIcon as Planet } from 'phosphor-react-native/src/icons/Planet';
+import { GhostIcon as Ghost } from 'phosphor-react-native/src/icons/Ghost';
+import { MountainsIcon as Mountains } from 'phosphor-react-native/src/icons/Mountains';
+import { PaletteIcon as Palette } from 'phosphor-react-native/src/icons/Palette';
+import { CameraIcon as Camera } from 'phosphor-react-native/src/icons/Camera';
 
 const ICONS = {
+  // Avatarlar
+  smiley: Smiley,
+  'smiley-wink': SmileyWink,
+  headphones: Headphones,
+  coffee: Coffee,
+  rocket: Rocket,
+  flower: Flower,
+  'game-controller': GameController,
+  planet: Planet,
+  ghost: Ghost,
+  mountains: Mountains,
+  palette: Palette,
+  camera: Camera,
   activity: Heartbeat,
   airplane: Airplane,
   'alert-circle': WarningCircle,

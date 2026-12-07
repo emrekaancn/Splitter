@@ -15,35 +15,28 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 - Mock veri ve mock endpoint'leri canlı kodda bırakma.
 
 ## Mimari
-**Backend** (`Backend/`, namespace `Split`): ASP.NET Core 8, EF Core 8 + PostgreSQL (Npgsql), JWT Bearer, BCrypt, Swagger. Port 5107, açılışta `Database.Migrate()`. Controller'lar şu an DbContext'i doğrudan kullanıyor; tek servis `Services/SplitSettlementService.cs` (borç hesabı) ve `GroupPhotoSafetyService`.
+**Backend** (`Backend/`, namespace `Split`): ASP.NET Core 8, EF Core 8 + PostgreSQL (Npgsql), JWT Bearer, BCrypt, Swagger. Port 5107, açılışta `Database.Migrate()`. Controller'lar DbContext'i doğrudan kullanıyor; servisler `Services/` altında (borç motoru, `GroupLedgerService`, `Iban`, `GroupPhotoSafetyService`). Grup fotoğrafları `wwwroot/uploads/groups` (gitignore'da).
 - Modeller: User (Name, Username, Email, AvatarKey, PasswordHash, IBAN), Group (Name, Description, CreatedAt, DeadlineAt, PhotoUrl, Currency — grup başına tek para birimi), GroupMember (PK GroupId+UserId, JoinedAt; admin = en erken katılan), Expense (Amount, Category, Description, Date, PaidByUserId, CreatedByUserId?, SplitType: Equal/Exact/Percentage/Shares, GroupId), ExpenseShare (PK ExpenseId+UserId, ShareAmount, Value — payların toplamı = tutar), Settlement (GroupId, FromUserId, ToUserId, Amount, Status: Pending/Confirmed/Rejected, Note; harcamaya bağlı değil), Friendship (Pending/Accepted/Rejected/Blocked).
 - Borç motoru (saf, birim testli): `Services/Money.cs` (tek yuvarlama noktası, kuruş dağıtımı), `ExpenseSplitCalculator.cs` (bölüşüm), `BalanceCalculator.cs` (bakiye + transfer minimizasyonu); `GroupLedgerService` bunları DB'ye bağlar. Bakiye = ödediği − payı + gönderdiği onaylı settlement − aldığı onaylı settlement.
-- Controller'lar: `api/auth` (Auth), `api/Split` (Split: grup, üye, harcama CRUD, `balances`, rozetler), `api/Split/groups/{id}/settlements` (Settlements: ödedim → onay/ret/iptal), `api/expenses` (kullanıcı bazlı sorgular), `api/friends`, `api/transfers` (settlement geçmişi), `api/activity`.
+- Controller'lar: `api/auth` (Auth; `me`, `me/iban`), `api/me` (Me: `balances` — tüm gruplar tek istekte), `api/Split` (Split: grup, üye, harcama CRUD, `balances`, rozetler), `api/Split/groups/{id}/settlements` (Settlements: ödedim → onay/ret/iptal), `api/expenses` (kullanıcı bazlı sorgular), `api/friends`, `api/transfers` (settlement geçmişi), `api/activity`.
 - Grup ikonu `Group.Description` içinde `group-icon:<key>` önekiyle saklanıyor.
 
 **Frontend** (`Frontend/`): Expo SDK 54, RN 0.81, React 19, React Navigation 7, AsyncStorage, `phosphor-react-native`, `expo-linear-gradient`. Stiller `StyleSheet` (Tailwind yok). Koyu tema + yeşil vurgu (`#00c17c`).
 - `App.js` → `AuthProvider` → `navigation/AuthNavigator` (Login/Register ↔ Main) → `navigation/MainNavigator` (Tab: Dashboard, Transfer, Activity, Transactions, Groups; Stack: GroupDetail, AddExpense, Transfers, Account, Settings, AddFriend).
-- Ortak sabit/yardımcılar: `src/constants/groupIcons.js`, `src/constants/currencies.js`, `src/utils/money.js` (`formatMoney`, `parseAmount`).
+- Ortak sabit/yardımcılar: `src/constants/groupIcons.js`, `src/constants/currencies.js`, `src/constants/avatars.js`, `src/components/Avatar.js`, `src/utils/money.js` (`formatMoney`, `parseAmount`), `src/utils/clipboard.js` (`expo-clipboard`), `src/utils/iban.js`. Ekranlar `useFocusEffect` ile odakta yenilenir.
+- Borç Özeti ekranı `screens/BalancesScreen.js` (Stack: `Balances`, Dashboard'daki alacak/borç kartından açılır).
 - API adresi `src/api/config.js` (Expo host IP:5107, `EXPO_PUBLIC_API_HOST/PORT` ile ezilebilir).
 - `contexts/AuthContext.js`: token ve user AsyncStorage'da; `login/register/logout/updateUser`; açılışta `/api/auth/me` ile doğrular.
 - `src/api/client.js` → `apiFetch(path, { method, body, auth, errorMessage })`: token'ı ekler, hata mesajını çözer (`ApiError`), 401'de logout. Doğrudan `fetch` kullanma. Şifre/e-posta kuralları `src/utils/validation.js` (backend `Security/PasswordPolicy.cs` ile aynı).
 - Ölü dosyalar: `screens/HomeScreen.js`, `FriendsScreen.js`, `CreateGroupScreen.js`, tüm `* 2.*` dosyaları.
 
 ## Bilinen sorunlar
-1. **Güvenlik:** auth dışındaki endpoint'lerde `[Authorize]` yok; frontend (change-password hariç) token göndermiyor; istemci `userId`'yi kendisi yolluyor → herkes başkası adına işlem yapabilir. `GET api/Split/users` ve `POST api/Split/users` tüm kullanıcıları açığa çıkarıyor/şifresiz kullanıcı yaratıyor. JWT anahtarı kodda sabit, CORS AllowAnyOrigin, 500'ler `ex.Message` sızdırıyor.
-2. **Ödeme kaybı:** ödemeler grubun ilk harcamasına (`ExpenseId`) bağlanıyor; o harcama silinince ödemeler de siliniyor, kapanan borçlar geri geliyor.
-3. **Para birimi:** frontend `currency` gönderiyor, backend saklamıyor; her şey TL sayılıyor.
-4. Harcamada katılımcı seçimi, eşit olmayan bölüşüm, ödeyen seçimi yok; sonradan katılan üye geçmiş harcamalara ortak sayılıyor.
-5. Ödemeyi sadece borçlu işaretliyor (alacaklı onayı yok); `mark-paid` kısmi ödemeyi kabul etmiyor.
-6. Deadline'ı geçen gruplar ve borçları listelerden kayboluyor.
-7. `TransferScreen` hata durumunda sahte transfer listesi gösteriyor.
-8. `ActivityController` "week" görünümü Pazar günü yanlış hafta başı hesaplıyor; UTC/yerel saat karışık.
-9. Dashboard bakiyeleri sadece mount'ta yükleniyor (focus'ta yenilenmiyor), grup başına ayrı istek (N+1).
-10. IBAN sadece cihazda (AsyncStorage); backend `User.IBAN` kullanılmıyor. AvatarKey ve grup fotoğrafı endpoint'leri UI'a bağlı değil.
-11. Login e-postası büyük/küçük harfe duyarlı; şifre kuralları frontend/backend tutarsız.
-12. UI'da Türkçe/İngilizce karışık metinler; `app.json` varsayılan (ad "Frontend", açık tema, beyaz splash, Expo yer tutucu ikon).
-13. Repo: mobil uygulamanın çoğu ve 5 controller hiç commit'lenmemiş; `Backend/bin`, `obj` gitignore'a rağmen takipte; artık dosyalar (`node_modules.bad-*`, `expo-cache-backup-*`, `Backend/publish`, `Backend/eb-publish`, `Backend/deploy.zip`, `split.db`, `* 2.*`).
+Aşama 1–4'te çözülenler: 1 (güvenlik), 2 (ödeme kaybı), 3 (para birimi — grup bazında), 4 (katılımcı/bölüşüm/ödeyen), 5 (alacaklı onayı, kısmi ödeme), 6 (süresi dolan gruplar "süresi doldu" olarak listelenir, harcama eklenemez, ödemeler sürer), 7 (sahte transfer listesi), 8 (aktivite: pazartesi başlangıç, istemci saat dilimi), 9 (Dashboard odakta yenilenir, tek `api/me/balances`), 10 (IBAN backend'de; avatar ve grup fotoğrafı UI'a bağlı), 11 (e-posta normalizasyonu, ortak şifre kuralı), 13 (repo temizliği).
+
+Açık kalanlar:
+12. UI'da Türkçe/İngilizce karışık metinler (ör. kategori "Other", Dashboard "MY GROUPS"); `app.json` varsayılan (ad "Frontend", açık tema, beyaz splash, Expo yer tutucu ikon). → Aşama 5.
 14. Proje iCloud'lu `~/Documents` altında; bazı dosyalar cihazdan atılabiliyor ("Resource deadlock avoided"). Kalıcı çözüm: projeyi iCloud dışı bir klasöre (ör. `~/Developer/Split`) taşımak.
+15. Dashboard'daki "Favoriler/Sık kullanılanlar" ve bildirim tercihleri yalnızca cihazda (AsyncStorage) tutuluyor.
 
 ## Aşama planı
 ### Aşama 1 — Yedek ve temizlik

@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet,
   Dimensions, ImageBackground, Modal, Alert, ActivityIndicator, Share
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../theme.js';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { getGroupIconOption } from '../constants/groupIcons';
+import { DEFAULT_CURRENCY } from '../constants/currencies';
+import { formatMoney } from '../utils/money';
+import Avatar from '../components/Avatar';
 
 const { width } = Dimensions.get('window');
 const GroupTypeIcon = ({ option, size, color }) => {
@@ -30,7 +34,7 @@ function BalanceCard({ balance, onAddExpense }) {
     >
       <View style={styles.balanceContent}>
         <Text style={styles.balanceLabel}>TOPLAM BAKİYE</Text>
-        <Text style={styles.balanceAmount}>₺{balance.toFixed(2)}</Text>
+        <Text style={styles.balanceAmount}>{formatMoney(balance)}</Text>
         <TouchableOpacity style={styles.addExpenseBtn} onPress={onAddExpense}>
           <Feather name="plus" size={20} color="#fff" />
           <Text style={styles.addExpenseText}>HARCAMA EKLE</Text>
@@ -41,9 +45,17 @@ function BalanceCard({ balance, onAddExpense }) {
 }
 
 // Receivables & Payables kartı — yeşil gradient, tam genişlik
-function ReceivablesCard({ receivables, payables }) {
+function ReceivablesCard({ totals = [], pendingToConfirm = 0, onPress }) {
+  // Birden fazla para birimi varsa en hacimli olan gösterilir (backend sıralı döner).
+  const primary = totals[0] || { currency: DEFAULT_CURRENCY, receivable: 0, payable: 0, net: 0 };
+  const otherCurrencyCount = Math.max(totals.length - 1, 0);
+  const receivables = Number(primary.receivable || 0);
+  const payables = -Number(primary.payable || 0);
+  const net = Number(primary.net || 0);
+  const money = (value) => formatMoney(value, primary.currency);
+
   return (
-    <View style={localStyles.receivablesWrapper}>
+    <TouchableOpacity style={localStyles.receivablesWrapper} activeOpacity={0.9} onPress={onPress}>
       <ImageBackground
         source={require('../../assets/receivables-bg.png')}
         style={localStyles.receivablesCard}
@@ -59,13 +71,13 @@ function ReceivablesCard({ receivables, payables }) {
                 <View>
                   <Text style={localStyles.balanceLabel}>Sana ödenecek</Text>
                   <Text style={[localStyles.balanceAmount, { color: theme.accent }]}>
-                    +₺{receivables.toFixed(2)}
+                    {money(receivables)}
                   </Text>
                 </View>
                 <View style={localStyles.balanceItemSecond}>
                   <Text style={localStyles.balanceLabel}>Senin ödeyeceğin</Text>
                   <Text style={[localStyles.balanceAmount, { color: theme.red }]}>
-                    -₺{Math.abs(payables).toFixed(2)}
+                    {money(Math.abs(payables))}
                   </Text>
                 </View>
               </View>
@@ -79,10 +91,10 @@ function ReceivablesCard({ receivables, payables }) {
               >
                 <View style={[
                   localStyles.netIcon,
-                  receivables + payables >= 0 ? localStyles.netIconPositive : localStyles.netIconNegative
+                  net >= 0 ? localStyles.netIconPositive : localStyles.netIconNegative
                 ]}>
                 <Feather
-                  name={receivables + payables >= 0 ? 'trending-up' : 'trending-down'}
+                  name={net >= 0 ? 'trending-up' : 'trending-down'}
                   size={18}
                   color="#fff"
                 />
@@ -90,16 +102,21 @@ function ReceivablesCard({ receivables, payables }) {
                 <Text style={localStyles.netSummaryLabel}>Net durum</Text>
                 <Text style={[
                   localStyles.netSummaryValue,
-                  receivables + payables >= 0 ? localStyles.netPositive : localStyles.netNegative
+                  net >= 0 ? localStyles.netPositive : localStyles.netNegative
                 ]}>
-                  {receivables + payables >= 0 ? '+' : '-'}₺{Math.abs(receivables + payables).toFixed(2)}
+                  {formatMoney(net, primary.currency, { signed: true })}
+                </Text>
+                <Text style={localStyles.netSummaryHint}>
+                  {pendingToConfirm > 0
+                    ? `${pendingToConfirm} ödeme onayını bekliyor`
+                    : otherCurrencyCount > 0 ? `+${otherCurrencyCount} para birimi · Ayrıntılar` : 'Ayrıntılar →'}
                 </Text>
               </LinearGradient>
             </View>
           </View>
         </View>
       </ImageBackground>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -293,15 +310,15 @@ export default function DashboardScreen({ navigation }) {
   const [favoriteDeleteVisible, setFavoriteDeleteVisible] = useState(false);
   const [frequentPickerVisible, setFrequentPickerVisible] = useState(false);
   const [friendsLoading, setFriendsLoading] = useState(false);
-  const [receivables, setReceivables] = useState(0);
-  const [payables, setPayables] = useState(0);
+  const [balanceSummary, setBalanceSummary] = useState(null);
   const profileInitial = (user?.name || user?.username || 'K').trim().charAt(0).toUpperCase();
   const favoritesStorageKey = `dashboard_favorites_${user?.id || user?.email || 'local'}`;
   const frequentUsersStorageKey = `dashboard_frequent_users_${user?.id || user?.email || 'local'}`;
 
-  useEffect(() => {
+  // Bakiyeler ekran her odaklandığında yenilenir (harcama/ödeme sonrası dönüşte güncel kalsın).
+  useFocusEffect(useCallback(() => {
     fetchGroupsAndBalances();
-  }, [user?.id]);
+  }, [user?.id]));
 
   useEffect(() => {
     loadFavorites();
@@ -370,38 +387,30 @@ export default function DashboardScreen({ navigation }) {
     }
   };
 
+  // İki istek: grup listesi + tüm bakiyelerin özeti (eskiden grup başına ayrı istek atılıyordu).
   const fetchGroupsAndBalances = async () => {
-    try {
-      const userId = user?.id ?? user?.Id ?? user?.userId;
-      if (!userId) {
-        setGroups([]);
-        setReceivables(0);
-        setPayables(0);
-        return;
-      }
+    const userId = user?.id ?? user?.Id ?? user?.userId;
+    if (!userId) {
+      setGroups([]);
+      setBalanceSummary(null);
+      return;
+    }
 
-      const data = await apiFetch(`/api/Split/users/${userId}/groups`);
-      const userGroups = Array.isArray(data) ? data : [];
-      setGroups(userGroups);
+    const [groupsResult, summaryResult] = await Promise.allSettled([
+      apiFetch(`/api/Split/users/${userId}/groups`),
+      apiFetch('/api/me/balances'),
+    ]);
 
-      let totalReceivables = 0;
-      let totalPayables = 0;
-      for (const g of userGroups) {
-        try {
-          const result = await apiFetch(`/api/Split/groups/${g.id}/balance/${userId}`);
-          const balance = Number(result?.balance || 0);
-          if (balance > 0) {
-            totalReceivables += balance;
-          } else if (balance < 0) {
-            totalPayables += balance;
-          }
-        } catch (_) {}
-      }
-
-      setReceivables(totalReceivables);
-      setPayables(totalPayables);
-    } catch (_) {}
+    if (groupsResult.status === 'fulfilled') {
+      setGroups(Array.isArray(groupsResult.value) ? groupsResult.value : []);
+    }
+    if (summaryResult.status === 'fulfilled') {
+      setBalanceSummary(summaryResult.value);
+    } else {
+      console.log('Balance summary error:', summaryResult.reason);
+    }
   };
+
 
   const handleAddExpense = () => {
     const rootNavigation = navigation.getParent() ?? navigation;
@@ -609,9 +618,7 @@ export default function DashboardScreen({ navigation }) {
               rootNavigation.navigate('Account');
             }}
           >
-            <View style={localStyles.profilePicInner}>
-              <Text style={localStyles.profilePicText}>{profileInitial}</Text>
-            </View>
+            <Avatar avatarKey={user?.avatarKey} size={36} />
             <View style={localStyles.profileDot} />
           </TouchableOpacity>
         </View>
@@ -620,8 +627,12 @@ export default function DashboardScreen({ navigation }) {
       <View style={localStyles.dashboardContent}>
         {/* 1. Receivables & Payables */}
         <ReceivablesCard
-          receivables={receivables}
-          payables={payables}
+          totals={balanceSummary?.totals}
+          pendingToConfirm={balanceSummary?.pendingToConfirm || 0}
+          onPress={() => {
+            const rootNavigation = navigation.getParent() ?? navigation;
+            rootNavigation.navigate('Balances');
+          }}
         />
 
         {/* 2. 2x2 Grid: Favorites, Add Expense, My Groups, Frequent Users */}
@@ -1393,6 +1404,13 @@ const localStyles = StyleSheet.create({
   },
   netIconNegative: {
     backgroundColor: 'rgba(255, 92, 135, 0.95)',
+  },
+  netSummaryHint: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 4,
+    textAlign: 'center',
   },
   netSummaryLabel: {
     color: 'rgba(255,255,255,0.82)',

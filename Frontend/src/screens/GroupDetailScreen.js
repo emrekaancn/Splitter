@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  View, Text, FlatList, TouchableOpacity, StyleSheet,
+  View, Text, FlatList, TouchableOpacity, StyleSheet, Image,
   Alert, ActivityIndicator, RefreshControl, Modal, ScrollView
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +13,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { DEFAULT_CURRENCY } from '../constants/currencies';
 import { formatMoney } from '../utils/money';
+import { getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
+import Avatar from '../components/Avatar';
 
 const EXPENSE_CATEGORY_ICONS = [
   { match: ['araba', 'taksi', 'otobüs', 'metro', 'tren', 'uçak', 'yakıt', 'otopark', 'ulaşım'], icon: 'navigation', color: '#22d3ee' },
@@ -68,6 +71,9 @@ export default function GroupDetailScreen({ route, navigation }) {
   const [weeklyBadges, setWeeklyBadges] = useState([]);
   const [expenseToDelete, setExpenseToDelete] = useState(null);
   const [ledger, setLedger] = useState(null);
+  const [group, setGroup] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const isExpired = Boolean(group?.isExpired ?? ledger?.isExpired);
   const userId = user?.id ?? user?.Id ?? user?.userId;
   const currencyCode = ledger?.currency || expenses[0]?.currency || DEFAULT_CURRENCY;
   const myBalance = Number(ledger?.members?.find(member => member.userId === userId)?.balance || 0);
@@ -83,7 +89,7 @@ export default function GroupDetailScreen({ route, navigation }) {
 
   const loadData = async () => {
     try {
-      await Promise.all([fetchExpenses(), fetchUsers(), fetchFriends(), fetchWeeklyBadges(), fetchLedger()]);
+      await Promise.all([fetchGroup(), fetchExpenses(), fetchUsers(), fetchFriends(), fetchWeeklyBadges(), fetchLedger()]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -96,6 +102,53 @@ export default function GroupDetailScreen({ route, navigation }) {
       setExpenses(Array.isArray(data) ? data : []);
     } catch (e) {
       Alert.alert('Hata', e.message || 'Harcamalar yüklenemedi');
+    }
+  };
+
+  const fetchGroup = async () => {
+    try {
+      setGroup(await apiFetch(`/api/Split/groups/${groupId}`));
+    } catch (e) {
+      console.log('Group load error:', e);
+    }
+  };
+
+  const pickGroupPhoto = async () => {
+    if (uploadingPhoto) return;
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('İzin gerekli', 'Grup fotoğrafı seçebilmek için galeri erişimine izin vermelisin.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.5,
+      base64: true,
+    });
+    if (result.canceled || !result.assets?.length) return;
+
+    const asset = result.assets[0];
+    if (!asset.base64) {
+      Alert.alert('Hata', 'Fotoğraf okunamadı.');
+      return;
+    }
+
+    setUploadingPhoto(true);
+    try {
+      await apiFetch(`/api/Split/groups/${groupId}/photo`, {
+        method: 'POST',
+        body: { base64Image: asset.base64, mimeType: asset.mimeType || 'image/jpeg' },
+        errorMessage: 'Fotoğraf yüklenemedi',
+      });
+      await fetchGroup();
+    } catch (e) {
+      Alert.alert('Fotoğraf yüklenemedi', e.message);
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -210,7 +263,10 @@ export default function GroupDetailScreen({ route, navigation }) {
   };
 
   const canModifyExpense = (expense) =>
-    isCurrentUserAdmin || expense.createdByUserId === userId || expense.paidByUserId === userId;
+    !isExpired && (isCurrentUserAdmin || expense.createdByUserId === userId || expense.paidByUserId === userId);
+
+  const groupIcon = getGroupIconOption(group || { name: groupName });
+  const groupPhotoUri = getGroupPhotoUri(group);
 
   const openExpenseEditor = (expenseId) => {
     navigation.navigate('AddExpense', { groupId, expenseId });
@@ -289,9 +345,27 @@ export default function GroupDetailScreen({ route, navigation }) {
         <TouchableOpacity style={styles.headerButton} onPress={() => navigation.goBack()}>
           <Feather name="chevron-left" size={24} color={theme.text} />
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.groupPhoto, { backgroundColor: groupIcon.color + '22', borderColor: groupIcon.color + '55' }]}
+          activeOpacity={0.8}
+          onPress={pickGroupPhoto}
+        >
+          {groupPhotoUri ? (
+            <Image source={{ uri: groupPhotoUri }} style={styles.groupPhotoImage} />
+          ) : (
+            <Feather name={groupIcon.icon} size={22} color={groupIcon.color} />
+          )}
+          <View style={styles.groupPhotoBadge}>
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color={theme.onAccent} />
+            ) : (
+              <Feather name="camera" size={11} color={theme.onAccent} />
+            )}
+          </View>
+        </TouchableOpacity>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>GRUP</Text>
-          <Text style={styles.headerTitle} numberOfLines={1}>{groupName}</Text>
+          <Text style={styles.eyebrow}>{isExpired ? 'SÜRESİ DOLDU' : 'GRUP'}</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>{group?.name || groupName}</Text>
         </View>
       </View>
 
@@ -331,13 +405,23 @@ export default function GroupDetailScreen({ route, navigation }) {
               </View>
             </LinearGradient>
 
+            {isExpired && (
+              <View style={styles.expiredBanner}>
+                <Feather name="clock" size={16} color={theme.amber} />
+                <Text style={styles.expiredText}>
+                  Bu grubun süresi doldu. Yeni harcama eklenemez; kalan borçlar Ödemeler'den kapatılabilir.
+                </Text>
+              </View>
+            )}
+
             <View style={styles.actionRow}>
               <TouchableOpacity
-                style={styles.primaryAction}
+                style={[styles.primaryAction, isExpired && styles.actionDisabled]}
                 activeOpacity={0.82}
+                disabled={isExpired}
                 onPress={() => navigation.navigate('AddExpense', { groupId })}
               >
-                <Feather name="plus" size={18} color="#063826" />
+                <Feather name="plus" size={18} color={theme.onAccent} />
                 <Text style={styles.primaryActionText}>Harcama Ekle</Text>
               </TouchableOpacity>
 
@@ -367,7 +451,8 @@ export default function GroupDetailScreen({ route, navigation }) {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.memberChips}>
                 {users.map(member => (
                   <View key={member.id} style={[styles.memberChip, member.isAdmin && styles.memberChipAdmin]}>
-                    <Text style={styles.memberChipText}>{member.name || member.username}</Text>
+                    <Avatar avatarKey={member.avatarKey} size={24} />
+                    <Text style={styles.memberChipText}>{member.id === userId ? 'Sen' : (member.name || member.username)}</Text>
                     {member.isAdmin && <Text style={styles.memberAdminText}>Yönetici</Text>}
                   </View>
                 ))}
@@ -563,6 +648,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
+  groupPhoto: {
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  groupPhotoImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 15,
+  },
+  groupPhotoBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: theme.accent,
+    borderWidth: 2,
+    borderColor: theme.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  expiredBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: theme.amber + '18',
+    borderWidth: 1,
+    borderColor: theme.amber + '44',
+    marginBottom: 12,
+  },
+  expiredText: {
+    flex: 1,
+    color: theme.amber,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  actionDisabled: {
+    opacity: 0.4,
+  },
   headerCopy: {
     flex: 1,
     minWidth: 0,
@@ -705,14 +838,17 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   memberChip: {
-    minHeight: 34,
-    borderRadius: 17,
+    minHeight: 36,
+    borderRadius: 18,
     backgroundColor: theme.surface,
     borderWidth: 1,
     borderColor: theme.border,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12,
+    gap: 7,
+    paddingLeft: 6,
+    paddingRight: 12,
   },
   memberChipAdmin: {
     backgroundColor: theme.accentDim,

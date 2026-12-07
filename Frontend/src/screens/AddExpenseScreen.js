@@ -219,7 +219,8 @@ export default function AddExpenseScreen({ route, navigation }) {
 
     try {
       const data = await apiFetch(`/api/Split/users/${userId}/groups`);
-      const groupList = Array.isArray(data) ? data : [];
+      // Süresi dolan gruplara harcama eklenemez (düzenlemede de backend reddeder).
+      const groupList = (Array.isArray(data) ? data : []).filter(group => !group.isExpired);
       setGroups(groupList);
 
       // route'tan grup geldiyse onu, yoksa ilk grubu seç

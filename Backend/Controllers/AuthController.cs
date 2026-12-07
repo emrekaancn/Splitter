@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Split.Data;
 using Split.Models;
 using Split.Security;
+using Split.Services;
 
 namespace Split.Controllers;
 
@@ -170,13 +171,39 @@ public class AuthController : ApiControllerBase
         return Ok(new { user = UserResponse(user) });
     }
 
+    // PUT api/auth/me/iban — boş değer IBAN'ı kaldırır.
+    // IBAN yalnızca, sana borcu olan grup arkadaşlarına ödeme ekranında gösterilir.
+    [HttpPut("me/iban")]
+    public IActionResult UpdateIban([FromBody] UpdateIbanRequest request)
+    {
+        var user = _context.Users.FirstOrDefault(u => u.Id == CurrentUserId);
+        if (user == null)
+            return NotFoundMessage("Kullanıcı bulunamadı");
+
+        var normalized = Iban.Normalize(request.Iban);
+        if (normalized.Length == 0)
+        {
+            user.IBAN = null;
+        }
+        else
+        {
+            var error = Iban.Validate(normalized);
+            if (error != null) return BadRequestMessage(error);
+            user.IBAN = normalized;
+        }
+
+        _context.SaveChanges();
+        return Ok(new { user = UserResponse(user) });
+    }
+
     private static object UserResponse(User user) => new
     {
         user.Id,
         user.Username,
         user.Name,
         user.Email,
-        user.AvatarKey
+        user.AvatarKey,
+        iban = user.IBAN == null ? null : Iban.Format(user.IBAN)
     };
 }
 
@@ -185,3 +212,4 @@ public record LoginRequest(string Email, string Password);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record UpdateProfileRequest(string Username, string Name);
 public record UpdateAvatarRequest(string AvatarKey);
+public record UpdateIbanRequest(string? Iban);

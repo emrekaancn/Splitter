@@ -12,6 +12,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { DEFAULT_CURRENCY } from '../constants/currencies';
 import { formatMoney, parseAmount, toAmountInput } from '../utils/money';
+import { copyToClipboard } from '../utils/clipboard';
+import { normalizeIban } from '../utils/iban';
+import Avatar from '../components/Avatar';
 
 const HISTORY_LIMIT = 20;
 
@@ -32,7 +35,8 @@ export default function TransfersScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState(null);
-  const [paymentDraft, setPaymentDraft] = useState(null); // { fromUserId, toUserId, fromName, toName, amountText, note, maxAmount }
+  const [paymentDraft, setPaymentDraft] = useState(null); // { fromUserId, toUserId, fromName, toName, toIban, amountText, note, maxAmount }
+  const [copiedIban, setCopiedIban] = useState(null);
 
   const currencyCode = ledger?.currency || DEFAULT_CURRENCY;
   const money = (amount) => formatMoney(amount, currencyCode);
@@ -81,6 +85,7 @@ export default function TransfersScreen({ route, navigation }) {
       toUserId: transfer.toUserId,
       fromName: transfer.from,
       toName: transfer.to,
+      toIban: transfer.toIban,
       amountText: toAmountInput(remaining > 0 ? remaining : transfer.amount),
       note: '',
       maxAmount: Number(transfer.amount),
@@ -160,14 +165,33 @@ export default function TransfersScreen({ route, navigation }) {
     );
   };
 
+  const copyIban = async (iban) => {
+    const copied = await copyToClipboard(normalizeIban(iban));
+    if (copied) {
+      setCopiedIban(iban);
+      setTimeout(() => setCopiedIban(current => (current === iban ? null : current)), 2000);
+    } else {
+      Alert.alert('Kopyalanamadı', 'IBAN kopyalanırken bir sorun oluştu.');
+    }
+  };
+
   // ── Görünümler
-  const renderPerson = (name, role, isDebtor) => (
-    <View style={styles.personBlock}>
-      <View style={[styles.avatar, !isDebtor && styles.receiverAvatar]}>
-        <Text style={[styles.avatarText, !isDebtor && styles.receiverAvatarText]}>
-          {name?.[0]?.toLocaleUpperCase('tr-TR') || '?'}
-        </Text>
+  const renderIban = (iban, ownerName) => (
+    <View style={styles.ibanRow}>
+      <View style={styles.ibanCopy}>
+        <Text style={styles.ibanLabel}>{ownerName} adlı kişinin IBAN'ı</Text>
+        <Text style={styles.ibanValue} selectable>{iban}</Text>
       </View>
+      <TouchableOpacity style={styles.ibanCopyButton} activeOpacity={0.75} onPress={() => copyIban(iban)}>
+        <Feather name={copiedIban === iban ? 'check' : 'copy'} size={15} color={theme.accent} />
+        <Text style={styles.ibanCopyText}>{copiedIban === iban ? 'Kopyalandı' : 'Kopyala'}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderPerson = (name, role, avatarKey) => (
+    <View style={styles.personBlock}>
+      <Avatar avatarKey={avatarKey} size={44} style={styles.personAvatar} />
       <Text style={styles.personName} numberOfLines={1}>{name}</Text>
       <Text style={styles.personRole}>{role}</Text>
     </View>
@@ -182,14 +206,14 @@ export default function TransfersScreen({ route, navigation }) {
     return (
       <View key={key} style={styles.card}>
         <View style={styles.transferFlow}>
-          {renderPerson(nameOf(transfer.fromUserId, transfer.from), 'Ödeyecek', true)}
+          {renderPerson(nameOf(transfer.fromUserId, transfer.from), 'Ödeyecek', transfer.fromAvatarKey)}
           <View style={styles.transferMiddle}>
             <View style={styles.arrowCircle}>
               <Feather name="arrow-right" size={18} color={theme.accent} />
             </View>
             <Text style={styles.amount}>{money(transfer.amount)}</Text>
           </View>
-          {renderPerson(nameOf(transfer.toUserId, transfer.to), 'Alacak', false)}
+          {renderPerson(nameOf(transfer.toUserId, transfer.to), 'Alacak', transfer.toAvatarKey)}
         </View>
 
         {pendingAmount > 0 && (
@@ -198,6 +222,10 @@ export default function TransfersScreen({ route, navigation }) {
             <Text style={styles.infoPillText}>{money(pendingAmount)} onay bekliyor</Text>
           </View>
         )}
+
+        {iAmDebtor && (transfer.toIban
+          ? renderIban(transfer.toIban, transfer.to)
+          : <Text style={styles.ibanMissing}>{transfer.to} henüz IBAN eklememiş.</Text>)}
 
         {iAmDebtor || iAmCreditor ? (
           <TouchableOpacity
@@ -412,6 +440,10 @@ export default function TransfersScreen({ route, navigation }) {
                 : `${paymentDraft?.fromName} adlı kişiden aldığın tutar hemen bakiyeye yansır.`}
             </Text>
 
+            {paymentDraft?.fromUserId === userId && paymentDraft?.toIban
+              ? renderIban(paymentDraft.toIban, paymentDraft.toName)
+              : null}
+
             <Text style={styles.inputLabel}>Tutar</Text>
             <View style={styles.amountInputWrap}>
               <TextInput
@@ -573,28 +605,56 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
   },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
-    backgroundColor: theme.redGlow,
-    borderWidth: 1,
-    borderColor: theme.red + '55',
-    alignItems: 'center',
-    justifyContent: 'center',
+  personAvatar: {
     marginBottom: 8,
   },
-  receiverAvatar: {
-    backgroundColor: theme.accent + '18',
-    borderColor: theme.accent + '55',
+  ibanRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
   },
-  avatarText: {
-    color: theme.red,
-    fontSize: 18,
-    fontWeight: '900',
+  ibanCopy: {
+    flex: 1,
+    minWidth: 0,
   },
-  receiverAvatarText: {
+  ibanLabel: {
+    color: theme.textSub,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  ibanValue: {
+    color: theme.text,
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 3,
+  },
+  ibanCopyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: theme.accentGlow,
+  },
+  ibanCopyText: {
     color: theme.accent,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  ibanMissing: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 12,
   },
   personName: {
     color: theme.text,

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View, Text, TouchableOpacity, TextInput, StyleSheet,
   ScrollView, Alert, ActivityIndicator, RefreshControl, Modal, Image
@@ -139,9 +140,9 @@ export default function GroupsScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [focused, setFocused] = useState(false);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     fetchGroups();
-  }, [user?.id]);
+  }, [user?.id]));
 
   useEffect(() => {
     if (!timePickerVisible) return;
@@ -591,11 +592,12 @@ export default function GroupsScreen({ navigation }) {
               const accent = iconOption.color || GROUP_COLORS[index % GROUP_COLORS.length];
               const deadlineAt = group.deadlineAt || group.DeadlineAt;
               const groupPhotoUri = getGroupPhotoUri(group);
+              const isExpired = Boolean(group.isExpired);
 
               return (
                 <View
                   key={group.id.toString()}
-                  style={styles.groupCard}
+                  style={[styles.groupCard, isExpired && styles.groupCardExpired]}
                 >
                   <View style={[styles.groupAccent, { backgroundColor: accent }]} />
                   <TouchableOpacity
@@ -620,9 +622,19 @@ export default function GroupsScreen({ navigation }) {
                         <Text style={styles.groupMeta}>{iconOption.label}</Text>
                       </View>
                       <View style={styles.groupDeadlineRow}>
-                        <Feather name={deadlineAt ? 'clock' : 'repeat'} size={12} color={deadlineAt ? accent : theme.textSub} />
-                        <Text style={[styles.groupDeadline, deadlineAt && { color: accent }]}>
-                          {deadlineAt ? `${formatDeadlineLabel(deadlineAt)} deadline` : 'Sınırsız'}
+                        <Feather
+                          name={deadlineAt ? 'clock' : 'repeat'}
+                          size={12}
+                          color={isExpired ? theme.amber : deadlineAt ? accent : theme.textSub}
+                        />
+                        <Text style={[
+                          styles.groupDeadline,
+                          deadlineAt && { color: accent },
+                          isExpired && styles.groupDeadlineExpired,
+                        ]}>
+                          {isExpired
+                            ? `Süresi doldu · ${formatDeadlineLabel(deadlineAt)}`
+                            : deadlineAt ? `${formatDeadlineLabel(deadlineAt)} son gün` : 'Süresiz'}
                         </Text>
                       </View>
                     </View>
@@ -1228,6 +1240,12 @@ const styles = StyleSheet.create({
   },
   groupList: {
     gap: 12,
+  },
+  groupCardExpired: {
+    opacity: 0.72,
+  },
+  groupDeadlineExpired: {
+    color: theme.amber,
   },
   groupCard: {
     minHeight: 78,

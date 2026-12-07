@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Modal, Share, Switch, View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Share, Switch, View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
@@ -8,8 +8,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { PASSWORD_RULE_TEXT, validatePassword } from '../utils/validation';
 import { theme } from '../theme.js';
 import { apiFetch } from '../api/client';
+import Avatar from '../components/Avatar';
+import { AVATAR_OPTIONS } from '../constants/avatars';
+import { formatMoney } from '../utils/money';
+import { copyToClipboard } from '../utils/clipboard';
+import { formatIbanInput, normalizeIban } from '../utils/iban';
 
-const emptyIbans = ['', '', ''];
 const defaultNotificationPreferences = {
   debtAdded: true,
   paymentRequests: true,
@@ -50,10 +54,13 @@ const BadgeIcon = ({ badge, size = 18 }) => {
 
 export default function AccountScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const { user, logout } = useAuth();
-  const [ibans, setIbans] = useState(emptyIbans);
-  const [savedState, setSavedState] = useState('idle');
-  const [copiedIndex, setCopiedIndex] = useState(null);
+  const { user, logout, updateUser } = useAuth();
+  const savedIban = user?.iban || '';
+  const [ibanInput, setIbanInput] = useState(savedIban);
+  const [ibanSaving, setIbanSaving] = useState(false);
+  const [ibanCopied, setIbanCopied] = useState(false);
+  const [avatarPickerVisible, setAvatarPickerVisible] = useState(false);
+  const [avatarSavingKey, setAvatarSavingKey] = useState(null);
   const [notificationPreferences, setNotificationPreferences] = useState(defaultNotificationPreferences);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -65,20 +72,10 @@ export default function AccountScreen({ navigation }) {
   const [profileBadges, setProfileBadges] = useState([]);
   const [badgesLoading, setBadgesLoading] = useState(true);
 
-  const initials = useMemo(() => {
-    const source = user?.name || user?.username || user?.email || 'Kullanıcı';
-    return source
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(part => part[0]?.toUpperCase())
-      .join('') || 'K';
-  }, [user]);
-
   const displayName = user?.name || 'Kullanıcı';
   const username = user?.username ? `@${user.username}` : '@profil';
   const email = user?.email || 'Email bilgisi yok';
-  const primaryIban = useMemo(() => ibans.find((iban) => iban.trim()) || '', [ibans]);
+  const ibanDirty = normalizeIban(ibanInput) !== normalizeIban(savedIban);
   const monthlyTotal = Number(profileStats?.monthlyTotal || 0);
   const topCategoryName = profileStats?.topCategory?.name || 'Henüz yok';
   const activeGroupName = profileStats?.activeGroup?.name || 'Henüz yok';
@@ -91,36 +88,42 @@ export default function AccountScreen({ navigation }) {
         : 'Dengeli takipçi'
     : 'Yeni sezon başlıyor';
   const userStorageKey = useMemo(() => user?.id || user?.email || user?.username || 'local', [user]);
-  const ibanStorageKey = useMemo(() => `profile_ibans_${userStorageKey}`, [userStorageKey]);
+  const legacyIbanStorageKey = useMemo(() => `profile_ibans_${userStorageKey}`, [userStorageKey]);
   const notificationStorageKey = useMemo(() => (
     `profile_notification_preferences_${userStorageKey}`
   ), [userStorageKey]);
 
   useEffect(() => {
-    let isMounted = true;
+    setIbanInput(savedIban);
+  }, [savedIban]);
 
-    const loadIbans = async () => {
+  // Eski sürüm IBAN'ları cihazda saklıyordu; ilkini bir kez sunucuya taşı.
+  useEffect(() => {
+    if (!user?.id || savedIban) return;
+
+    const migrateLegacyIban = async () => {
       try {
-        const storedIbans = await AsyncStorage.getItem(ibanStorageKey);
-        if (!isMounted) return;
+        const stored = await AsyncStorage.getItem(legacyIbanStorageKey);
+        if (!stored) return;
 
-        if (storedIbans) {
-          const parsedIbans = JSON.parse(storedIbans);
-          setIbans([...emptyIbans].map((_, index) => parsedIbans[index] || ''));
-        } else {
-          setIbans(emptyIbans);
+        const legacyIban = (JSON.parse(stored) || []).find(value => normalizeIban(value));
+        await AsyncStorage.removeItem(legacyIbanStorageKey);
+        if (!legacyIban) return;
+
+        try {
+          const data = await apiFetch('/api/auth/me/iban', { method: 'PUT', body: { iban: legacyIban } });
+          await updateUser(data.user);
+        } catch {
+          // Geçersizse kullanıcı görüp düzeltebilsin diye alana koy.
+          setIbanInput(formatIbanInput(legacyIban));
         }
       } catch (error) {
-        console.log('IBAN load error:', error);
+        console.log('Legacy IBAN migration error:', error);
       }
     };
 
-    loadIbans();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [ibanStorageKey]);
+    migrateLegacyIban();
+  }, [user?.id, savedIban, legacyIbanStorageKey]);
 
   useEffect(() => {
     let isMounted = true;
@@ -209,68 +212,57 @@ export default function AccountScreen({ navigation }) {
     };
   }, [user?.id, user?.Id, user?.userId]);
 
-  useEffect(() => {
-    if (savedState !== 'saved') return;
-
-    const timer = setTimeout(() => setSavedState('idle'), 1600);
-    return () => clearTimeout(timer);
-  }, [savedState]);
-
-  useEffect(() => {
-    if (copiedIndex === null) return;
-
-    const timer = setTimeout(() => setCopiedIndex(null), 1600);
-    return () => clearTimeout(timer);
-  }, [copiedIndex]);
-
   const handleLogout = async () => {
     await logout();
   };
 
-  const formatIban = (value) => {
-    return value
-      .replace(/[^a-zA-Z0-9]/g, '')
-      .toUpperCase()
-      .slice(0, 34)
-      .replace(/(.{4})/g, '$1 ')
-      .trim();
-  };
-
-  const handleIbanChange = async (index, value) => {
-    const nextIbans = ibans.map((iban, currentIndex) => (
-      currentIndex === index ? formatIban(value) : iban
-    ));
-
-    setIbans(nextIbans);
-    setSavedState('saving');
-
+  const handleSaveIban = async () => {
+    setIbanSaving(true);
     try {
-      await AsyncStorage.setItem(ibanStorageKey, JSON.stringify(nextIbans));
-      setSavedState('saved');
+      const data = await apiFetch('/api/auth/me/iban', {
+        method: 'PUT',
+        body: { iban: normalizeIban(ibanInput) || null },
+        errorMessage: 'IBAN kaydedilemedi',
+      });
+      await updateUser(data.user);
+      Alert.alert('Kaydedildi', normalizeIban(ibanInput) ? 'IBAN bilgin güncellendi.' : 'IBAN bilgin kaldırıldı.');
     } catch (error) {
-      console.log('IBAN save error:', error);
-      setSavedState('error');
+      Alert.alert('IBAN kaydedilemedi', error.message);
+    } finally {
+      setIbanSaving(false);
     }
   };
 
-  const handleCopyIban = async (index) => {
-    const iban = ibans[index]?.trim();
-    if (!iban) return;
-
-    const compactIban = iban.replace(/\s/g, '');
-
-    try {
-      const clipboard = globalThis.navigator?.clipboard;
-      if (!clipboard?.writeText) {
-        Alert.alert('Kopyalama hazır değil', 'Bu cihazda pano erişimi için native clipboard desteği eklenmeli.');
-        return;
-      }
-
-      await clipboard.writeText(compactIban);
-      setCopiedIndex(index);
-    } catch (error) {
-      console.log('IBAN copy error:', error);
+  const handleCopyIban = async () => {
+    if (!savedIban) return;
+    const copied = await copyToClipboard(normalizeIban(savedIban));
+    if (copied) {
+      setIbanCopied(true);
+      setTimeout(() => setIbanCopied(false), 2000);
+    } else {
       Alert.alert('Kopyalanamadı', 'IBAN kopyalanırken bir sorun oluştu.');
+    }
+  };
+
+  const handleSelectAvatar = async (avatarKey) => {
+    if (!user?.id || avatarKey === user?.avatarKey) {
+      setAvatarPickerVisible(false);
+      return;
+    }
+
+    setAvatarSavingKey(avatarKey);
+    try {
+      const data = await apiFetch(`/api/auth/user/${user.id}/avatar`, {
+        method: 'PUT',
+        body: { avatarKey },
+        errorMessage: 'Avatar güncellenemedi',
+      });
+      await updateUser(data.user);
+      setAvatarPickerVisible(false);
+    } catch (error) {
+      Alert.alert('Hata', error.message);
+    } finally {
+      setAvatarSavingKey(null);
     }
   };
 
@@ -278,8 +270,7 @@ export default function AccountScreen({ navigation }) {
     const shareLines = [
       displayName,
       username,
-      primaryIban ? `IBAN: ${primaryIban.replace(/\s/g, '')}` : null,
-      primaryIban ? 'Not: IBAN yalnızca aynı grupta yer alan kişilerle kullanılmalıdır.' : null,
+      savedIban ? `IBAN: ${savedIban}` : null,
     ].filter(Boolean);
 
     try {
@@ -309,10 +300,7 @@ export default function AccountScreen({ navigation }) {
     }
   };
 
-  const formatCurrency = (value) => {
-    const numericValue = Number(value || 0);
-    return `₺${numericValue.toFixed(2)}`;
-  };
+  const formatCurrency = (value) => formatMoney(value);
 
   const closePasswordModal = (force = false) => {
     if (passwordSaving && !force) return;
@@ -380,12 +368,16 @@ export default function AccountScreen({ navigation }) {
           <View style={styles.iconButtonPlaceholder} />
         </View>
 
-        <View style={styles.avatarWrap}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
+        <TouchableOpacity
+          style={styles.avatarWrap}
+          activeOpacity={0.8}
+          onPress={() => setAvatarPickerVisible(true)}
+        >
+          <Avatar avatarKey={user?.avatarKey} size={96} style={styles.heroAvatar} />
+          <View style={styles.avatarEditBadge}>
+            <Feather name="edit-3" size={13} color={theme.onAccent} />
           </View>
-          <View style={styles.statusDot} />
-        </View>
+        </TouchableOpacity>
 
         <Text style={styles.name}>{displayName}</Text>
         <Text style={styles.username}>{username}</Text>
@@ -409,16 +401,14 @@ export default function AccountScreen({ navigation }) {
           end={{ x: 1, y: 1 }}
           style={styles.profileShareCard}
         >
-          <View style={styles.shareAvatar}>
-            <Text style={styles.shareAvatarText}>{initials}</Text>
-          </View>
+          <Avatar avatarKey={user?.avatarKey} size={58} style={styles.shareAvatarIcon} />
           <View style={styles.shareCopy}>
             <Text style={styles.shareName}>{displayName}</Text>
             <Text style={styles.shareUsername}>{username}</Text>
             <View style={styles.shareIbanRow}>
               <Feather name="credit-card" size={14} color={theme.accent} />
               <Text style={styles.shareIbanText} numberOfLines={1}>
-                {primaryIban || 'IBAN eklendiğinde burada görünür'}
+                {savedIban || 'IBAN eklendiğinde burada görünür'}
               </Text>
             </View>
           </View>
@@ -459,76 +449,72 @@ export default function AccountScreen({ navigation }) {
 
       <View style={styles.ibanSection}>
         <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>IBAN Hesaplarım</Text>
-            <Text style={styles.sectionSub}>Borç ödemeleri için paylaşılacak hesaplar</Text>
+          <View style={styles.sectionHeaderCopy}>
+            <Text style={styles.sectionTitle}>IBAN</Text>
+            <Text style={styles.sectionSub}>Sana borcu olanlar ödeme yaparken bu hesabı görür</Text>
           </View>
-          <View style={[
-            styles.saveBadge,
-            savedState === 'error' && styles.saveBadgeError
-          ]}>
-            <Feather
-              name={savedState === 'error' ? 'alert-circle' : 'check-circle'}
-              size={14}
-              color={savedState === 'error' ? theme.red : theme.accent}
-            />
-            <Text style={[
-              styles.saveBadgeText,
-              savedState === 'error' && styles.saveBadgeTextError
-            ]}>
-              {savedState === 'saving'
-                ? 'Kaydediliyor'
-                : savedState === 'saved'
-                  ? 'Kaydedildi'
-                  : savedState === 'error'
-                    ? 'Hata'
-                    : 'Hazır'}
-            </Text>
-          </View>
+          {savedIban ? (
+            <View style={styles.saveBadge}>
+              <Feather name="check-circle" size={14} color={theme.accent} />
+              <Text style={styles.saveBadgeText}>Kayıtlı</Text>
+            </View>
+          ) : null}
         </View>
 
-        {ibans.map((iban, index) => (
-          <View key={`iban-${index}`} style={styles.ibanCard}>
-            <View style={styles.ibanIcon}>
-              <Feather name="credit-card" size={20} color={theme.accent} />
-            </View>
-            <View style={styles.ibanBody}>
-              <Text style={styles.ibanLabel}>IBAN {index + 1}</Text>
-              <TextInput
-                value={iban}
-                onChangeText={(value) => handleIbanChange(index, value)}
-                placeholder="TR00 0000 0000 0000 0000 0000 00"
-                placeholderTextColor={theme.textDim}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                keyboardType="default"
-                style={styles.ibanInput}
-              />
-            </View>
+        <View style={styles.ibanCard}>
+          <View style={styles.ibanIcon}>
+            <Feather name="credit-card" size={20} color={theme.accent} />
+          </View>
+          <View style={styles.ibanBody}>
+            <Text style={styles.ibanLabel}>Hesap numarası</Text>
+            <TextInput
+              value={ibanInput}
+              onChangeText={(value) => setIbanInput(formatIbanInput(value))}
+              placeholder="TR00 0000 0000 0000 0000 0000 00"
+              placeholderTextColor={theme.textDim}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              style={styles.ibanInput}
+            />
+          </View>
+          {ibanDirty ? (
+            <TouchableOpacity
+              style={styles.copyButton}
+              activeOpacity={0.75}
+              onPress={handleSaveIban}
+              disabled={ibanSaving}
+            >
+              {ibanSaving ? (
+                <ActivityIndicator size="small" color={theme.onAccent} />
+              ) : (
+                <>
+                  <Feather name="check" size={18} color={theme.onAccent} />
+                  <Text style={styles.copyButtonText}>Kaydet</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          ) : (
             <TouchableOpacity
               style={[
                 styles.copyButton,
-                !iban && styles.copyButtonDisabled,
-                copiedIndex === index && styles.copyButtonActive
+                !savedIban && styles.copyButtonDisabled,
+                ibanCopied && styles.copyButtonActive,
               ]}
-              activeOpacity={iban ? 0.75 : 1}
-              onPress={() => handleCopyIban(index)}
-              disabled={!iban}
+              activeOpacity={savedIban ? 0.75 : 1}
+              onPress={handleCopyIban}
+              disabled={!savedIban}
             >
               <Feather
-                name={copiedIndex === index ? 'check' : 'copy'}
+                name={ibanCopied ? 'check' : 'copy'}
                 size={18}
-                color={iban ? '#fff' : theme.textDim}
+                color={savedIban ? theme.onAccent : theme.textDim}
               />
-              <Text style={[
-                styles.copyButtonText,
-                !iban && styles.copyButtonTextDisabled
-              ]}>
-                {copiedIndex === index ? 'Kopyalandı' : 'Kopyala'}
+              <Text style={[styles.copyButtonText, !savedIban && styles.copyButtonTextDisabled]}>
+                {ibanCopied ? 'Kopyalandı' : 'Kopyala'}
               </Text>
             </TouchableOpacity>
-          </View>
-        ))}
+          )}
+        </View>
 
         <View style={styles.ibanVisibilityNotice}>
           <View style={styles.ibanVisibilityIcon}>
@@ -537,7 +523,8 @@ export default function AccountScreen({ navigation }) {
           <View style={styles.ibanVisibilityCopy}>
             <Text style={styles.ibanVisibilityTitle}>Güvenli görünürlük</Text>
             <Text style={styles.ibanVisibilityText}>
-              IBAN bilgilerin yalnızca seninle aynı grupta yer alan kişilere gösterilir.
+              IBAN'ın yalnızca aynı grupta olduğun ve sana ödeme yapması gereken kişilere gösterilir.
+              Silmek için alanı boşaltıp kaydet.
             </Text>
           </View>
         </View>
@@ -639,7 +626,7 @@ export default function AccountScreen({ navigation }) {
                 </View>
                 <Text style={styles.profileBadgeTitle}>{badge.title}</Text>
                 <Text style={styles.profileBadgeGroup} numberOfLines={1}>{badge.groupName}</Text>
-                <Text style={styles.profileBadgeAmount}>₺{Number(badge.amount || 0).toFixed(2)}</Text>
+                <Text style={styles.profileBadgeAmount}>{formatMoney(badge.amount)}</Text>
               </View>
             ))}
           </ScrollView>
@@ -783,6 +770,47 @@ export default function AccountScreen({ navigation }) {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={avatarPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAvatarPickerVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.passwordModal}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Avatar seç</Text>
+                <Text style={styles.modalSub}>Gruplarda ve ödemelerde bu görünür.</Text>
+              </View>
+              <TouchableOpacity style={styles.modalCloseButton} onPress={() => setAvatarPickerVisible(false)}>
+                <Feather name="x" size={18} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.avatarGrid}>
+              {AVATAR_OPTIONS.map(option => {
+                const selected = option.key === user?.avatarKey;
+                return (
+                  <TouchableOpacity
+                    key={option.key}
+                    style={[styles.avatarOption, selected && { borderColor: option.color }]}
+                    activeOpacity={0.8}
+                    disabled={avatarSavingKey !== null}
+                    onPress={() => handleSelectAvatar(option.key)}
+                  >
+                    {avatarSavingKey === option.key ? (
+                      <ActivityIndicator size="small" color={option.color} />
+                    ) : (
+                      <Avatar avatarKey={option.key} size={52} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -829,36 +857,48 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
   },
+  heroAvatar: {
+    borderWidth: 2,
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: theme.accent,
+    borderWidth: 2,
+    borderColor: theme.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareAvatarIcon: {
+    marginRight: 14,
+  },
+  sectionHeaderCopy: {
+    flex: 1,
+  },
+  avatarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 8,
+  },
+  avatarOption: {
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   avatarWrap: {
     alignSelf: 'center',
     position: 'relative',
     marginBottom: 14,
-  },
-  avatar: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    backgroundColor: 'rgba(17,17,17,0.34)',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: {
-    color: '#fff',
-    fontSize: 34,
-    fontWeight: '900',
-  },
-  statusDot: {
-    position: 'absolute',
-    bottom: 8,
-    right: 6,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#52ffb8',
-    borderWidth: 3,
-    borderColor: '#063826',
   },
   name: {
     color: '#fff',
@@ -906,22 +946,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     overflow: 'hidden',
-  },
-  shareAvatar: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    backgroundColor: 'rgba(0, 193, 124, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 193, 124, 0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  shareAvatarText: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '900',
   },
   shareCopy: {
     flex: 1,
