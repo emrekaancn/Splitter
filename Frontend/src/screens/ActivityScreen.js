@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { apiFetch } from '../api/client';
 import { formatMoney } from '../utils/money';
+import { DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
 
 const { width } = Dimensions.get('window');
 
@@ -24,12 +25,16 @@ export default function ActivityScreen() {
   const userId = user?.id ?? user?.Id ?? user?.userId;
   const [viewMode, setViewMode] = useState('day'); // 'day', 'week', 'month'
   const [activityData, setActivityData] = useState([]);
+  // null → sunucu, kullanıcının en çok harcama payı olan grubun birimini seçer.
+  const [selectedCurrency, setSelectedCurrency] = useState(null);
+  const [activeCurrency, setActiveCurrency] = useState(DEFAULT_CURRENCY);
+  const [currencies, setCurrencies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(useCallback(() => {
     fetchActivityData();
-  }, [viewMode, userId]));
+  }, [viewMode, userId, selectedCurrency]));
 
   const fetchActivityData = async () => {
     if (!userId) {
@@ -43,8 +48,13 @@ export default function ActivityScreen() {
     try {
       // Gün/hafta sınırları cihazın saat diliminde hesaplansın.
       const tzOffset = new Date().getTimezoneOffset();
-      const data = await apiFetch(`/api/activity/user/${userId}?view=${viewMode}&tzOffset=${tzOffset}`);
-      setActivityData(Array.isArray(data) ? data : []);
+      const params = new URLSearchParams({ view: viewMode, tzOffset: String(tzOffset) });
+      if (selectedCurrency) params.append('currency', selectedCurrency);
+
+      const data = await apiFetch(`/api/activity/user/${userId}?${params.toString()}`);
+      setActivityData(Array.isArray(data?.items) ? data.items : []);
+      setActiveCurrency(data?.currency || DEFAULT_CURRENCY);
+      setCurrencies(Array.isArray(data?.currencies) ? data.currencies : []);
     } catch (error) {
       console.log('Activity fetch error:', error);
       setActivityData([]);
@@ -157,6 +167,31 @@ export default function ActivityScreen() {
     </View>
   );
 
+  // Birden fazla para birimindeki gruplar için birim seçici; tutarlar birimler arasında toplanmaz.
+  const renderCurrencySelector = () => {
+    if (currencies.length < 2) return null;
+
+    return (
+      <View style={styles.currencyRow}>
+        {currencies.map(code => {
+          const active = code === activeCurrency;
+          return (
+            <TouchableOpacity
+              key={code}
+              style={[styles.currencyChip, active && styles.currencyChipActive]}
+              activeOpacity={0.8}
+              onPress={() => setSelectedCurrency(code)}
+            >
+              <Text style={[styles.currencyChipText, active && styles.currencyChipTextActive]}>
+                {getCurrency(code).symbol} {code}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
   const renderSummary = () => {
     const totalIncome = activityData.reduce((sum, item) => sum + item.income, 0);
     const totalExpenses = activityData.reduce((sum, item) => sum + item.expenses, 0);
@@ -167,11 +202,11 @@ export default function ActivityScreen() {
         <View style={styles.summaryRow}>
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Toplam Gelir</Text>
-            <Text style={styles.summaryValueIncome}>{formatMoney(totalIncome)}</Text>
+            <Text style={styles.summaryValueIncome}>{formatMoney(totalIncome, activeCurrency)}</Text>
           </View>
           <View style={styles.summaryItem}>
             <Text style={styles.summaryLabel}>Payına Düşen</Text>
-            <Text style={styles.summaryValueExpense}>{formatMoney(totalExpenses)}</Text>
+            <Text style={styles.summaryValueExpense}>{formatMoney(totalExpenses, activeCurrency)}</Text>
           </View>
         </View>
         <View style={styles.netRow}>
@@ -180,7 +215,7 @@ export default function ActivityScreen() {
             styles.netValue,
             netAmount >= 0 ? styles.netPositive : styles.netNegative
           ]}>
-            {formatMoney(netAmount, 'TRY', { signed: true })}
+            {formatMoney(netAmount, activeCurrency, { signed: true })}
           </Text>
         </View>
       </View>
@@ -221,6 +256,9 @@ export default function ActivityScreen() {
       >
         {/* View Toggle */}
         {renderViewToggle()}
+
+        {/* Para birimi */}
+        {renderCurrencySelector()}
 
         {/* Summary Card */}
         {renderSummary()}
@@ -306,7 +344,33 @@ const styles = StyleSheet.create({
     color: theme.textSub,
   },
   toggleButtonTextActive: {
-    color: '#fff',
+    color: theme.onAccent,
+  },
+  currencyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  currencyChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 14,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  currencyChipActive: {
+    backgroundColor: theme.accentGlow,
+    borderColor: theme.accent,
+  },
+  currencyChipText: {
+    color: theme.textSub,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  currencyChipTextActive: {
+    color: theme.accent,
   },
   summaryCard: {
     backgroundColor: theme.card,

@@ -167,6 +167,14 @@ public class SplitController : ApiControllerBase
         var exists = _context.IsGroupMember(groupId, request.UserId);
         if (exists) return BadRequestMessage("Kullanıcı zaten bu grubun üyesi");
 
+        // Yalnızca yöneticinin kabul edilmiş arkadaşları eklenebilir.
+        var adminId = CurrentUserId;
+        var isFriend = _context.Friendships.Any(f =>
+            f.Status == FriendshipStatus.Accepted &&
+            ((f.RequesterId == adminId && f.AddresseeId == request.UserId) ||
+             (f.RequesterId == request.UserId && f.AddresseeId == adminId)));
+        if (!isFriend) return BadRequestMessage("Gruba yalnızca arkadaşlarını ekleyebilirsin");
+
         _context.GroupMembers.Add(new GroupMember
         {
             GroupId = groupId,
@@ -257,6 +265,7 @@ public class SplitController : ApiControllerBase
                     IconSet = badge.IconSet,
                     Color = badge.Color,
                     Amount = badge.Amount,
+                    Currency = badge.Currency,
                     GroupId = group.Id,
                     GroupName = group.Name,
                     WeekStart = weekStart,
@@ -515,18 +524,41 @@ public class SplitController : ApiControllerBase
         expense.PaidByUserId = paidByUserId;
         expense.SplitType = request.SplitType ?? SplitType.Equal;
 
-        expense.Shares.Clear();
-        foreach (var share in shares)
+        SyncShares(expense, shares);
+
+        return null;
+    }
+
+    /// <summary>
+    /// Payları yeni hesaplamaya eşitler: var olan payı günceller, yeni katılımcıyı ekler,
+    /// listeden çıkanı siler (silme, zorunlu ilişki olduğu için EF tarafından DELETE'e çevrilir).
+    /// </summary>
+    private static void SyncShares(Expense expense, IReadOnlyList<CalculatedShare> shares)
+    {
+        var incoming = shares.ToDictionary(s => s.UserId);
+
+        foreach (var existing in expense.Shares.ToList())
+        {
+            if (incoming.Remove(existing.UserId, out var updated))
+            {
+                existing.ShareAmount = updated.ShareAmount;
+                existing.Value = updated.Value;
+            }
+            else
+            {
+                expense.Shares.Remove(existing);
+            }
+        }
+
+        foreach (var added in incoming.Values)
         {
             expense.Shares.Add(new ExpenseShare
             {
-                UserId = share.UserId,
-                ShareAmount = share.ShareAmount,
-                Value = share.Value
+                UserId = added.UserId,
+                ShareAmount = added.ShareAmount,
+                Value = added.Value
             });
         }
-
-        return null;
     }
 
     private IQueryable<Expense> ExpenseQuery() => _context.Expenses
@@ -647,6 +679,7 @@ public class SplitController : ApiControllerBase
                 Icon = "wallet",
                 IconSet = "MaterialCommunityIcons",
                 Color = "#00c17c",
+                Currency = group.Currency,
                 Amount = Math.Round(maxPaid, 2),
                 Recipients = members.Where(member => totals[member.UserId] == maxPaid).ToList()
             },
@@ -658,6 +691,7 @@ public class SplitController : ApiControllerBase
                 Icon = "fox",
                 IconSet = "MaterialCommunityIcons",
                 Color = "#f59e0b",
+                Currency = group.Currency,
                 Amount = Math.Round(minPaid, 2),
                 Recipients = members.Where(member => totals[member.UserId] == minPaid).ToList()
             },
@@ -669,6 +703,7 @@ public class SplitController : ApiControllerBase
                 Icon = "train",
                 IconSet = "MaterialCommunityIcons",
                 Color = "#5cc8ff",
+                Currency = group.Currency,
                 Amount = Math.Round(maxSingleExpense, 2),
                 Recipients = members
                     .Where(member => expenses.Any(expense => expense.PaidByUserId == member.UserId && expense.Amount == maxSingleExpense))
@@ -731,6 +766,7 @@ public class GroupWeeklyBadge
     public string IconSet { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+    public string Currency { get; set; } = Currencies.Default;
     public List<BadgeRecipient> Recipients { get; set; } = new();
 }
 
@@ -743,6 +779,7 @@ public class UserWeeklyBadge
     public string IconSet { get; set; } = string.Empty;
     public string Color { get; set; } = string.Empty;
     public decimal Amount { get; set; }
+    public string Currency { get; set; } = Currencies.Default;
     public int GroupId { get; set; }
     public string GroupName { get; set; } = string.Empty;
     public DateTime WeekStart { get; set; }

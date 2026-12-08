@@ -76,14 +76,20 @@ export default function AccountScreen({ navigation }) {
   const username = user?.username ? `@${user.username}` : '@profil';
   const email = user?.email || 'Email bilgisi yok';
   const ibanDirty = normalizeIban(ibanInput) !== normalizeIban(savedIban);
-  const monthlyTotal = Number(profileStats?.monthlyTotal || 0);
+  // Bu ayın toplamları para birimi bazında: [{ currency, total, count }] — birimler toplanmaz.
+  const monthlyTotals = Array.isArray(profileStats?.monthlyTotals) ? profileStats.monthlyTotals : [];
+  const monthlyCount = monthlyTotals.reduce((count, item) => count + Number(item.count || 0), 0);
+  const monthlyTotalsLabel = monthlyTotals.length > 0
+    ? monthlyTotals.map(item => formatMoney(item.total, item.currency)).join(' · ')
+    : formatMoney(0);
   const topCategoryName = profileStats?.topCategory?.name || 'Henüz yok';
   const activeGroupName = profileStats?.activeGroup?.name || 'Henüz yok';
   const totalExpenses = profileStats?.totalExpenses || 0;
-  const wrappedMood = monthlyTotal > 0
-    ? monthlyTotal >= 5000
+  // Ruh hali harcama adedine göre (farklı birimlerdeki tutarlar karşılaştırılamaz).
+  const wrappedMood = monthlyCount > 0
+    ? monthlyCount >= 15
       ? 'Büyük oynayan'
-      : monthlyTotal >= 1500
+      : monthlyCount >= 5
         ? 'Sosyal harcamacı'
         : 'Dengeli takipçi'
     : 'Yeni sezon başlıyor';
@@ -299,8 +305,6 @@ export default function AccountScreen({ navigation }) {
       Alert.alert('Kaydedilemedi', 'Bildirim tercihi kaydedilirken bir sorun oluştu.');
     }
   };
-
-  const formatCurrency = (value) => formatMoney(value);
 
   const closePasswordModal = (force = false) => {
     if (passwordSaving && !force) return;
@@ -552,14 +556,14 @@ export default function AccountScreen({ navigation }) {
             {statsLoading
               ? 'Harcama ritmin hesaplanıyor.'
               : totalExpenses > 0
-                ? `Bu ay finansal karakterin ${formatCurrency(monthlyTotal)} ile kendini gösterdi.`
+                ? `Bu ay finansal karakterin ${monthlyTotalsLabel} ile kendini gösterdi.`
                 : 'İlk harcamanı eklediğinde burada küçük bir hikaye oluşacak.'}
           </Text>
 
           <View style={styles.wrappedHeroMetric}>
             <Text style={styles.wrappedMetricLabel}>Bu ay sahnede</Text>
-            <Text style={styles.wrappedMetricValue}>
-              {statsLoading ? '...' : formatCurrency(monthlyTotal)}
+            <Text style={styles.wrappedMetricValue} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5}>
+              {statsLoading ? '...' : monthlyTotalsLabel}
             </Text>
           </View>
 
@@ -626,7 +630,7 @@ export default function AccountScreen({ navigation }) {
                 </View>
                 <Text style={styles.profileBadgeTitle}>{badge.title}</Text>
                 <Text style={styles.profileBadgeGroup} numberOfLines={1}>{badge.groupName}</Text>
-                <Text style={styles.profileBadgeAmount}>{formatMoney(badge.amount)}</Text>
+                <Text style={styles.profileBadgeAmount}>{formatMoney(badge.amount, badge.currency)}</Text>
               </View>
             ))}
           </ScrollView>

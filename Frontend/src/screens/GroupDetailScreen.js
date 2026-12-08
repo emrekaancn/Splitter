@@ -496,7 +496,7 @@ export default function GroupDetailScreen({ route, navigation }) {
                           {recipientNames || 'Henüz yok'}
                         </Text>
                         <Text style={styles.weeklyBadgeAmount}>
-                          {formatMoney(badge.amount, currencyCode)}
+                          {formatMoney(badge.amount, badge.currency || currencyCode)}
                         </Text>
                       </View>
                     );

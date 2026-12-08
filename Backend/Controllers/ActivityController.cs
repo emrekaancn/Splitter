@@ -10,6 +10,7 @@ namespace Split.Controllers;
 /// <summary>
 /// Kullanıcının zaman içindeki harcama payları (expenses) ve aldığı onaylı ödemeler (income).
 /// Gün/hafta/ay sınırları istemcinin saat diliminde hesaplanır; hafta pazartesi başlar.
+/// Tutarlar tek bir para biriminde döner; farklı birimdeki gruplar birbirine eklenmez.
 /// </summary>
 [Route("api/activity")]
 public class ActivityController : ApiControllerBase
@@ -26,10 +27,45 @@ public class ActivityController : ApiControllerBase
 
     /// <param name="view">day (son 7 gün) | week (son 4 hafta) | month (son 6 ay)</param>
     /// <param name="tzOffset">JavaScript <c>Date.getTimezoneOffset()</c> değeri (dakika; Türkiye için -180).</param>
+    /// <param name="currency">Para birimi; boşsa kullanıcının en çok harcama payı olan grubun birimi.</param>
     [HttpGet("user/{userId}")]
-    public async Task<IActionResult> GetUserActivity(int userId, [FromQuery] string view = "day", [FromQuery] int tzOffset = 0)
+    public async Task<IActionResult> GetUserActivity(
+        int userId,
+        [FromQuery] string view = "day",
+        [FromQuery] int tzOffset = 0,
+        [FromQuery] string? currency = null)
     {
         if (!IsCurrentUser(userId)) return NotYourAccount();
+
+        // Kullanıcının gruplarındaki birimler; en çok payı (kayıt sayısı) olan grubun birimi önce.
+        var groupCurrencies = await _context.GroupMembers
+            .Where(gm => gm.UserId == userId)
+            .Select(gm => new
+            {
+                gm.Group.Currency,
+                ShareCount = gm.Group.Expenses.SelectMany(e => e.Shares).Count(s => s.UserId == userId)
+            })
+            .ToListAsync();
+
+        var currencies = groupCurrencies
+            .GroupBy(g => g.Currency)
+            .Select(g => new { Currency = g.Key, ShareCount = g.Sum(x => x.ShareCount) })
+            .OrderByDescending(g => g.ShareCount)
+            .ThenBy(g => g.Currency)
+            .Select(g => g.Currency)
+            .ToList();
+
+        string selectedCurrency;
+        if (string.IsNullOrWhiteSpace(currency))
+        {
+            selectedCurrency = currencies.FirstOrDefault() ?? Currencies.Default;
+        }
+        else
+        {
+            var normalized = Currencies.Normalize(currency);
+            if (normalized == null) return BadRequestMessage("Desteklenmeyen para birimi");
+            selectedCurrency = normalized;
+        }
 
         var offset = TimeSpan.FromMinutes(Math.Clamp(tzOffset, -MaxOffsetMinutes, MaxOffsetMinutes));
         var buckets = BuildBuckets(view, DateTime.UtcNow - offset);
@@ -39,17 +75,19 @@ public class ActivityController : ApiControllerBase
         var rangeEnd = DateTime.SpecifyKind(buckets[^1].End + offset, DateTimeKind.Utc);
 
         var shares = await _context.ExpenseShares
-            .Where(s => s.UserId == userId && s.Expense!.Date >= rangeStart && s.Expense.Date < rangeEnd)
+            .Where(s => s.UserId == userId && s.Expense!.Group!.Currency == selectedCurrency &&
+                        s.Expense.Date >= rangeStart && s.Expense.Date < rangeEnd)
             .Select(s => new { Date = s.Expense!.Date, s.ShareAmount })
             .ToListAsync();
 
         var incomes = await _context.Settlements
             .Where(s => s.ToUserId == userId && s.Status == SettlementStatus.Confirmed &&
+                        s.Group!.Currency == selectedCurrency &&
                         s.ConfirmedAt >= rangeStart && s.ConfirmedAt < rangeEnd)
             .Select(s => new { Date = s.ConfirmedAt!.Value, s.Amount })
             .ToListAsync();
 
-        var result = buckets.Select(bucket =>
+        var items = buckets.Select(bucket =>
         {
             bool InBucket(DateTime utc)
             {
@@ -66,7 +104,7 @@ public class ActivityController : ApiControllerBase
             };
         });
 
-        return Ok(result);
+        return Ok(new { currency = selectedCurrency, currencies, items });
     }
 
     private record Bucket(DateTime Start, DateTime End, string Label);

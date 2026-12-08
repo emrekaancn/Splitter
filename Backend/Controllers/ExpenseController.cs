@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Split.Data;
+using Split.Services;
 
 namespace Split.Controllers;
 
@@ -44,7 +45,8 @@ public class ExpenseController : ApiControllerBase
         return Ok(expenses);
     }
 
-    // GET api/expenses/user/{userId}/stats — kullanıcının ödediği harcamaların özeti
+    // GET api/expenses/user/{userId}/stats — kullanıcının ödediği harcamaların özeti.
+    // Tutarlar farklı para birimlerinde olabileceği için toplamlar birim bazında döner; birimler arası toplama yapılmaz.
     [HttpGet("user/{userId}/stats")]
     public async Task<IActionResult> GetUserExpenseStats(int userId)
     {
@@ -55,41 +57,51 @@ public class ExpenseController : ApiControllerBase
 
         var userExpenses = await _context.Expenses
             .Where(e => e.PaidByUserId == userId)
-            .Select(e => new { e.Amount, e.Category, e.Date, e.GroupId, GroupName = e.Group != null ? e.Group.Name : "" })
+            .Select(e => new
+            {
+                e.Amount,
+                e.Category,
+                e.Date,
+                e.GroupId,
+                GroupName = e.Group != null ? e.Group.Name : "",
+                Currency = e.Group != null ? e.Group.Currency : Currencies.Default
+            })
             .ToListAsync();
 
-        var monthlyTotal = userExpenses
+        // [{ currency, total, count }] — en çok harcama kaydı olan birim önce.
+        var monthlyTotals = userExpenses
             .Where(e => e.Date >= currentMonthStart)
-            .Sum(e => e.Amount);
+            .GroupBy(e => e.Currency)
+            .Select(g => new { currency = g.Key, total = Money.Round(g.Sum(e => e.Amount)), count = g.Count() })
+            .OrderByDescending(t => t.count)
+            .ThenBy(t => t.currency)
+            .ToList();
 
+        // Sıralama yalnızca kayıt sayısına göre (farklı birimlerdeki tutarlar karşılaştırılamaz).
         var topCategory = userExpenses
             .Where(e => !string.IsNullOrWhiteSpace(e.Category))
             .GroupBy(e => e.Category)
-            .Select(group => new
-            {
-                name = group.Key,
-                count = group.Count(),
-                total = group.Sum(e => e.Amount)
-            })
+            .Select(group => new { name = group.Key, count = group.Count() })
             .OrderByDescending(category => category.count)
-            .ThenByDescending(category => category.total)
+            .ThenBy(category => category.name)
             .FirstOrDefault();
 
         var activeGroup = userExpenses
-            .GroupBy(e => new { e.GroupId, e.GroupName })
+            .GroupBy(e => new { e.GroupId, e.GroupName, e.Currency })
             .Select(group => new
             {
                 name = group.Key.GroupName,
                 count = group.Count(),
-                total = group.Sum(e => e.Amount)
+                currency = group.Key.Currency,
+                total = Money.Round(group.Sum(e => e.Amount))
             })
             .OrderByDescending(group => group.count)
-            .ThenByDescending(group => group.total)
+            .ThenBy(group => group.name)
             .FirstOrDefault();
 
         return Ok(new
         {
-            monthlyTotal,
+            monthlyTotals,
             totalExpenses = userExpenses.Count,
             topCategory,
             activeGroup

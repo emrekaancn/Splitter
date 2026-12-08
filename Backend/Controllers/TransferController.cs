@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Split.Data;
 using Split.Models;
+using Split.Services;
 
 namespace Split.Controllers;
 
@@ -63,6 +64,7 @@ public class TransferController : ApiControllerBase
                     ? (s.ToUser != null ? s.ToUser.Name : "")
                     : (s.FromUser != null ? s.FromUser.Name : ""),
                 s.Amount,
+                Currency = s.Group != null ? s.Group.Currency : "TRY",
                 Date = s.ConfirmedAt ?? s.CreatedAt
             })
             .ToListAsync();
@@ -74,11 +76,14 @@ public class TransferController : ApiControllerBase
                 id = g.Key,
                 name = g.First().OtherName,
                 transactionCount = g.Count(),
-                totalAmount = g.Sum(s => s.Amount),
+                // Farklı gruplar farklı para biriminde olabilir: toplam birim bazında.
+                totals = g.GroupBy(s => s.Currency)
+                    .Select(c => new { currency = c.Key, total = Money.Round(c.Sum(s => s.Amount)) })
+                    .ToList(),
                 lastTransaction = g.Max(s => s.Date)
             })
             .OrderByDescending(u => u.transactionCount)
-            .ThenByDescending(u => u.totalAmount)
+            .ThenByDescending(u => u.lastTransaction)
             .Take(5)
             .ToList();
 
