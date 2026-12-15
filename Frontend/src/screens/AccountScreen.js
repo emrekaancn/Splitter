@@ -359,14 +359,14 @@ export default function AccountScreen({ navigation }) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <LinearGradient
-        colors={['#04251a', '#08704c', '#0ea66b']}
+        colors={theme.gradients.heroDeep}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.hero, { paddingTop: insets.top + 8 }]}
       >
         <View style={styles.heroTop}>
           <TouchableOpacity style={styles.iconButton} onPress={() => navigation.goBack()}>
-            <Feather name="chevron-left" size={22} color="#fff" />
+            <Feather name="chevron-left" size={22} color={theme.white} />
           </TouchableOpacity>
           <Text style={styles.heroTitle}>Profilim</Text>
           <View style={styles.iconButtonPlaceholder} />
@@ -394,13 +394,13 @@ export default function AccountScreen({ navigation }) {
             <Text style={styles.sectionSub}>Ödeme bilgilerini tek dokunuşla paylaş</Text>
           </View>
           <TouchableOpacity style={styles.shareButton} activeOpacity={0.78} onPress={handleShareProfile}>
-            <Feather name="share-2" size={16} color="#fff" />
+            <Feather name="share-2" size={16} color={theme.white} />
             <Text style={styles.shareButtonText}>Paylaş</Text>
           </TouchableOpacity>
         </View>
 
         <LinearGradient
-          colors={['#0f2f22', '#10251d', '#08110d']}
+          colors={theme.gradients.card}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.profileShareCard}
@@ -536,15 +536,15 @@ export default function AccountScreen({ navigation }) {
 
       <View style={styles.statsSection}>
         <LinearGradient
-          colors={['#062f22', '#0b1713', '#111111']}
+          colors={[theme.accentDeep, theme.accentBg, theme.surface]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.wrappedCard}
         >
           <View style={styles.wrappedTopRow}>
             <View style={styles.wrappedBadge}>
-              <Feather name="zap" size={14} color="#07110d" />
-              <Text style={styles.wrappedBadgeText}>Split Wrapped</Text>
+              <Feather name="zap" size={14} color={theme.onAccent} />
+              <Text style={styles.wrappedBadgeText}>Aylık özetin</Text>
             </View>
             <Text style={styles.wrappedYear}>2026</Text>
           </View>
@@ -590,7 +590,7 @@ export default function AccountScreen({ navigation }) {
           </View>
 
           <View style={styles.wrappedFooter}>
-            <Feather name="bar-chart-2" size={15} color="rgba(255,255,255,0.72)" />
+            <Feather name="bar-chart-2" size={15} color={theme.textOnDark} />
             <Text style={styles.wrappedFooterText}>
               {statsLoading ? 'Veriler toplanıyor' : `${totalExpenses} harcama kaydı bu hikayeyi oluşturdu`}
             </Text>
@@ -703,7 +703,7 @@ export default function AccountScreen({ navigation }) {
       </View>
 
       <TouchableOpacity style={styles.logoutButton} activeOpacity={0.8} onPress={handleLogout}>
-        <Feather name="log-out" size={20} color="#fff" />
+        <Feather name="log-out" size={20} color={theme.white} />
         <Text style={styles.logoutText}>Çıkış Yap</Text>
       </TouchableOpacity>
 
@@ -832,7 +832,7 @@ const styles = StyleSheet.create({
     paddingBottom: 34,
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
-    shadowColor: '#08704c',
+    shadowColor: theme.palette.green600,
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.24,
     shadowRadius: 18,
@@ -848,7 +848,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: theme.glassLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -857,9 +857,9 @@ const styles = StyleSheet.create({
     height: 38,
   },
   heroTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '800',
+    color: theme.white,
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   heroAvatar: {
     borderWidth: 2,
@@ -905,15 +905,15 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   name: {
-    color: '#fff',
-    fontSize: 26,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.h2,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   username: {
-    color: 'rgba(255,255,255,0.78)',
-    fontSize: 15,
-    fontWeight: '700',
+    color: theme.textOnDark,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
     marginTop: 4,
   },
@@ -937,15 +937,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   shareButtonText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   profileShareCard: {
     minHeight: 116,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: theme.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
@@ -956,20 +956,20 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   shareName: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   shareUsername: {
-    color: 'rgba(255,255,255,0.62)',
-    fontSize: 13,
-    fontWeight: '800',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   shareIbanRow: {
     minHeight: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: theme.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -978,9 +978,9 @@ const styles = StyleSheet.create({
   },
   shareIbanText: {
     flex: 1,
-    color: 'rgba(255,255,255,0.86)',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.textOnDark,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   panel: {
     marginHorizontal: 20,
@@ -1012,14 +1012,14 @@ const styles = StyleSheet.create({
   },
   infoLabel: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginBottom: 3,
   },
   infoValue: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
   },
   ibanSection: {
     marginHorizontal: 20,
@@ -1039,13 +1039,13 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: theme.text,
-    fontSize: 17,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   sectionSub: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 4,
   },
   saveBadge: {
@@ -1065,8 +1065,8 @@ const styles = StyleSheet.create({
   },
   saveBadgeText: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   saveBadgeTextError: {
     color: theme.red,
@@ -1097,15 +1097,15 @@ const styles = StyleSheet.create({
   },
   ibanLabel: {
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     marginBottom: 4,
   },
   ibanInput: {
     minHeight: 32,
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     padding: 0,
     letterSpacing: 0,
   },
@@ -1128,9 +1128,9 @@ const styles = StyleSheet.create({
     backgroundColor: theme.border,
   },
   copyButtonText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   copyButtonTextDisabled: {
     color: theme.textDim,
@@ -1171,13 +1171,13 @@ const styles = StyleSheet.create({
   },
   preferenceTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   preferenceDescription: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 16,
     marginTop: 3,
   },
@@ -1207,13 +1207,13 @@ const styles = StyleSheet.create({
   },
   ibanVisibilityTitle: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   ibanVisibilityText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 16,
     marginTop: 3,
   },
@@ -1227,7 +1227,7 @@ const styles = StyleSheet.create({
     minHeight: 360,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: theme.glassBorder,
     padding: 18,
     overflow: 'hidden',
   },
@@ -1247,48 +1247,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   wrappedBadgeText: {
-    color: '#07110d',
-    fontSize: 12,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   wrappedYear: {
-    color: 'rgba(255,255,255,0.58)',
-    fontSize: 12,
-    fontWeight: '900',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   wrappedTitle: {
     color: theme.text,
-    fontSize: 34,
-    fontWeight: '900',
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
     marginTop: 24,
     letterSpacing: 0,
   },
   wrappedSubtitle: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 14,
-    fontWeight: '700',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     lineHeight: 20,
     marginTop: 8,
   },
   wrappedHeroMetric: {
     minHeight: 118,
     borderRadius: 24,
-    backgroundColor: 'rgba(0, 193, 124, 0.14)',
+    backgroundColor: theme.accentGlow,
     borderWidth: 1,
-    borderColor: 'rgba(0, 193, 124, 0.32)',
+    borderColor: theme.accentGlow,
     justifyContent: 'center',
     padding: 18,
     marginTop: 18,
   },
   wrappedMetricLabel: {
-    color: 'rgba(255,255,255,0.65)',
-    fontSize: 12,
-    fontWeight: '900',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   wrappedMetricValue: {
-    color: '#fff',
-    fontSize: 38,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
     marginTop: 6,
     letterSpacing: 0,
   },
@@ -1301,35 +1301,35 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 106,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: theme.glassBorder,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: theme.glassBorder,
     padding: 12,
   },
   wrappedInsightIcon: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(0, 193, 124, 0.16)',
+    backgroundColor: theme.accentGlow,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 9,
   },
   wrappedInsightLabel: {
-    color: 'rgba(255,255,255,0.58)',
-    fontSize: 11,
-    fontWeight: '900',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   wrappedInsightValue: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     marginTop: 4,
   },
   wrappedFooter: {
     minHeight: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: theme.glass,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1338,9 +1338,9 @@ const styles = StyleSheet.create({
   },
   wrappedFooterText: {
     flex: 1,
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   profileBadgesSection: {
     marginHorizontal: 20,
@@ -1370,19 +1370,19 @@ const styles = StyleSheet.create({
   },
   profileBadgeTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   profileBadgeGroup: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 5,
   },
   profileBadgeAmount: {
     color: theme.accent,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
     marginTop: 10,
   },
   profileBadgeEmpty: {
@@ -1398,8 +1398,8 @@ const styles = StyleSheet.create({
   },
   profileBadgeEmptyText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   securitySection: {
@@ -1438,13 +1438,13 @@ const styles = StyleSheet.create({
   },
   securityStatusTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   securityStatusText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 16,
     marginTop: 3,
   },
@@ -1460,8 +1460,8 @@ const styles = StyleSheet.create({
   },
   sessionBadgeText: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   securityAction: {
     flexDirection: 'row',
@@ -1490,19 +1490,19 @@ const styles = StyleSheet.create({
   },
   securityActionTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   securityActionText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 16,
     marginTop: 3,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -1525,13 +1525,13 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     color: theme.text,
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
   },
   modalSub: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 17,
     marginTop: 4,
   },
@@ -1548,8 +1548,8 @@ const styles = StyleSheet.create({
   },
   passwordLabel: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     marginBottom: 7,
   },
   passwordInput: {
@@ -1559,8 +1559,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     paddingHorizontal: 14,
   },
   passwordSaveButton: {
@@ -1575,26 +1575,26 @@ const styles = StyleSheet.create({
     opacity: 0.65,
   },
   passwordSaveText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   logoutButton: {
     marginHorizontal: 20,
     marginTop: 18,
     minHeight: 54,
     borderRadius: 18,
-    backgroundColor: '#9f1d2e',
+    backgroundColor: theme.dangerDeep,
     borderWidth: 1,
-    borderColor: '#c73548',
+    borderColor: theme.dangerDeep,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   logoutText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '800',
+    color: theme.white,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
 });

@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer } from '@react-navigation/native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Feather } from '../components/PhosphorIcon';
+import { theme } from '../theme.js';
 
 import DashboardScreen from '../screens/DashboardScreen';
 import GroupsScreen from '../screens/GroupsScreen';
@@ -91,107 +92,102 @@ function TabNavigator() {
     return () => clearInterval(intervalId);
   }, [fetchGroupsForBadge]);
 
+  const tabIcon = (name) => ({ color, focused }) => (
+    <Feather name={name} size={22} color={color} weight={focused ? 'fill' : 'regular'} />
+  );
+
   return (
-    <SafeAreaView edges={['bottom']} style={{ flex: 1, backgroundColor: '#111111' }}>
+    <SafeAreaView edges={['bottom']} style={tabStyles.safeArea}>
       <Tab.Navigator
-     screenOptions={{
-  headerShown: false,
-  tabBarActiveTintColor: '#00c17c',
-  tabBarInactiveTintColor: '#444444',
-  tabBarStyle: {
-    backgroundColor: '#111111',
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
-    paddingBottom: 4,
-    paddingTop: 4,
-    height: 60,
-    paddingHorizontal: 8,
-  },
-  tabBarLabelStyle: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-}}
-    >
-      <Tab.Screen
-        name="Dashboard"
-        component={DashboardScreen}
-        options={{
+        screenOptions={{
           headerShown: false,
-          tabBarLabel: 'Dashboard',
-          tabBarIcon: ({ color, focused }) => <Feather name="grid" size={20} color={color} weight={focused ? 'fill' : 'regular'} />,
+          tabBarActiveTintColor: theme.tabActive,
+          tabBarInactiveTintColor: theme.tabInactive,
+          tabBarStyle: tabStyles.tabBar,
+          tabBarLabelStyle: tabStyles.tabLabel,
         }}
-      />
-      <Tab.Screen
-        name="Transfer"
-        component={TransferScreen}
-        options={{
-          tabBarLabel: 'Transfer',
-          tabBarIcon: ({ color, focused }) => <Feather name="repeat" size={20} color={color} weight={focused ? 'fill' : 'regular'} />,
-        }}
-      />
-      <Tab.Screen
-        name="Activity"
-        component={ActivityScreen}
-        options={{
-          tabBarLabel: 'Activity',
-          tabBarIcon: ({ color, focused }) => <Feather name="bar-chart-2" size={20} color={color} weight={focused ? 'fill' : 'regular'} />,
-        }}
-      />
-      <Tab.Screen
-        name="Transactions"
-        component={TransactionsScreen}
-        options={{
-          tabBarLabel: 'Transactions',
-          tabBarIcon: ({ color, focused }) => <Feather name="file-text" size={20} color={color} weight={focused ? 'fill' : 'regular'} />,
-        }}
-      />
-      <Tab.Screen
-        name="Groups"
-        component={GroupsScreen}
-        listeners={{
-          focus: markGroupsAsSeen,
-          tabPress: markGroupsAsSeen,
-        }}
-        options={{
-          tabBarLabel: 'Groups',
-          tabBarIcon: ({ color, focused }) => (
-            <View style={{ width: 30, height: 24, alignItems: 'center', justifyContent: 'center' }}>
-              <Feather name="users" size={20} color={color} weight={focused ? 'fill' : 'regular'} />
-              {newGroupCount > 0 && (
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: -5,
-                    right: 1,
-                    minWidth: 17,
-                    height: 17,
-                    borderRadius: 9,
-                    paddingHorizontal: 4,
-                    backgroundColor: '#d7263d',
-                    borderWidth: 2,
-                    borderColor: '#111111',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ color: '#ffffff', fontSize: 8, fontWeight: '900', lineHeight: 10 }}>
-                    {newGroupCount > 9 ? '9+' : newGroupCount}
-                  </Text>
-                </View>
-              )}
-            </View>
-          ),
-        }}
-      />
-    </Tab.Navigator>
+      >
+        <Tab.Screen
+          name="Dashboard"
+          component={DashboardScreen}
+          options={{ tabBarLabel: 'Ana Sayfa', tabBarIcon: tabIcon('home') }}
+        />
+        <Tab.Screen
+          name="Groups"
+          component={GroupsScreen}
+          listeners={{
+            focus: markGroupsAsSeen,
+            tabPress: markGroupsAsSeen,
+          }}
+          options={{
+            tabBarLabel: 'Gruplar',
+            tabBarIcon: ({ color, focused }) => (
+              <View style={tabStyles.iconWithBadge}>
+                <Feather name="users" size={22} color={color} weight={focused ? 'fill' : 'regular'} />
+                {newGroupCount > 0 && (
+                  <View style={tabStyles.badge}>
+                    <Text style={tabStyles.badgeText}>{newGroupCount > 9 ? '9+' : newGroupCount}</Text>
+                  </View>
+                )}
+              </View>
+            ),
+          }}
+        />
+        {/* Kullanıcının ödediği harcamalar */}
+        <Tab.Screen
+          name="Transactions"
+          component={TransactionsScreen}
+          options={{ tabBarLabel: 'Harcamalar', tabBarIcon: tabIcon('file-text') }}
+        />
+        {/* Tüm gruplardaki geri ödeme geçmişi */}
+        <Tab.Screen
+          name="Transfer"
+          component={TransferScreen}
+          options={{ tabBarLabel: 'Ödemeler', tabBarIcon: tabIcon('repeat') }}
+        />
+        <Tab.Screen
+          name="Activity"
+          component={ActivityScreen}
+          options={{ tabBarLabel: 'Analiz', tabBarIcon: tabIcon('bar-chart-2') }}
+        />
+      </Tab.Navigator>
     </SafeAreaView>
   );
 }
 
+const tabStyles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: theme.tabBg },
+  tabBar: {
+    backgroundColor: theme.tabBg,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+    height: 62,
+    paddingTop: theme.space.xs,
+    paddingBottom: theme.space.xs,
+    paddingHorizontal: theme.space.sm,
+  },
+  tabLabel: { fontSize: theme.type.xs, fontWeight: theme.weight.medium },
+  iconWithBadge: { width: 30, height: 24, alignItems: 'center', justifyContent: 'center' },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: 0,
+    minWidth: 17,
+    height: 17,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.space.xs,
+    backgroundColor: theme.badge,
+    borderWidth: 2,
+    borderColor: theme.tabBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: theme.white, fontSize: theme.type.tiny, fontWeight: theme.weight.bold },
+});
+
 const MainNavigator = () => {
   return (
-    <Stack.Navigator>
+    <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
       <Stack.Screen
         name="Main"
         component={TabNavigator}

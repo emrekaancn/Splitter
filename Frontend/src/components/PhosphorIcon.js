@@ -78,6 +78,7 @@ import { GhostIcon as Ghost } from 'phosphor-react-native/src/icons/Ghost';
 import { MountainsIcon as Mountains } from 'phosphor-react-native/src/icons/Mountains';
 import { PaletteIcon as Palette } from 'phosphor-react-native/src/icons/Palette';
 import { CameraIcon as Camera } from 'phosphor-react-native/src/icons/Camera';
+import { EyeIcon as Eye } from 'phosphor-react-native/src/icons/Eye';
 
 const ICONS = {
   // Avatarlar
@@ -115,6 +116,7 @@ const ICONS = {
   copy: Copy,
   'credit-card': CreditCard,
   'edit-3': PencilSimple,
+  eye: Eye,
   'eye-off': EyeSlash,
   film: FilmStrip,
   'file-plus': FilePlus,

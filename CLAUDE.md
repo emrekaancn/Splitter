@@ -9,7 +9,7 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 - Backend değişikliğinden sonra `cd Backend && dotnet build` hatasız olmalı. Frontend değişikliğinden sonra en azından `npx expo export --platform web` veya import hatası olmadığını kontrol et.
 - **Veri kaybettirebilecek** migration, toplu dosya silme, force push veya geçmişi yeniden yazma işlemlerinden önce kullanıcıya sor.
 - Para tutarları her yerde `decimal` (backend) olsun; yuvarlama tek yerde ve 2 haneye. Frontend'de tutar gösterimi ortak bir `formatMoney` yardımcısıyla `tr-TR` biçiminde (`1.234,56 ₺`).
-- Renkler `src/theme.js`'ten gelsin; yeni sabit hex kodu yazma. İkonlar sadece `src/components/PhosphorIcon.js` üzerinden (`@expo/vector-icons` kullanma).
+- Tasarım token'ları yalnızca `src/theme.js`'ten: renk (`theme.accent`, `theme.palette.*`, `theme.gradients.*`), tipografi (`theme.type.*` ölçek 9·11·12·13·14·16·18·20·24·28·34, `theme.weight.regular|medium|bold`), boşluk (`theme.space.*`), köşe (`theme.radius.*`). Ekranlarda sabit hex/rgba, sayısal `fontSize` veya `fontWeight` yazma. İkonlar sadece `src/components/PhosphorIcon.js` üzerinden (`@expo/vector-icons` kullanma).
 - Tekrarlanan sabitleri/yardımcıları (`GROUP_ICON_OPTIONS`, `getGroupIconOption`, `readResponseMessage`, kategori ikonları) `src/constants` / `src/utils` altına taşı, kopyalama.
 - Sırları koda yazma: JWT anahtarı, connection string vb. ortam değişkeni / user-secrets.
 - Mock veri ve mock endpoint'leri canlı kodda bırakma.
@@ -22,21 +22,21 @@ Kullanıcıyla **Türkçe** konuş. Uygulamadaki tüm kullanıcıya görünen me
 - Grup ikonu `Group.Description` içinde `group-icon:<key>` önekiyle saklanıyor.
 
 **Frontend** (`Frontend/`): Expo SDK 54, RN 0.81, React 19, React Navigation 7, AsyncStorage, `phosphor-react-native`, `expo-linear-gradient`. Stiller `StyleSheet` (Tailwind yok). Koyu tema + yeşil vurgu (`#00c17c`).
-- `App.js` → `AuthProvider` → `navigation/AuthNavigator` (Login/Register ↔ Main) → `navigation/MainNavigator` (Tab: Dashboard, Transfer, Activity, Transactions, Groups; Stack: GroupDetail, AddExpense, Transfers, Account, Settings, AddFriend).
-- Ortak sabit/yardımcılar: `src/constants/groupIcons.js`, `src/constants/currencies.js`, `src/constants/avatars.js`, `src/components/Avatar.js`, `src/utils/money.js` (`formatMoney`, `parseAmount`), `src/utils/clipboard.js` (`expo-clipboard`), `src/utils/iban.js`. Ekranlar `useFocusEffect` ile odakta yenilenir.
+- `App.js` (koyu NavigationContainer teması) → `AuthProvider` → `navigation/AuthNavigator` (Login/Register ↔ Main) → `navigation/MainNavigator`. Sekmeler (route adı → etiket): Dashboard → Ana Sayfa, Groups → Gruplar, Transactions → Harcamalar (ödediğin harcamalar), Transfer → Ödemeler (geri ödeme geçmişi), Activity → Analiz. Stack: GroupDetail, AddExpense, Transfers (grup ödemeleri), Balances, Account, Settings, AddFriend.
+- Login/Register ortak `components/AuthLayout.js` (AuthLayout, AuthField, AuthButton, AuthError, AuthFooterLink) kullanır.
+- Ortak sabit/yardımcılar: `src/constants/categories.js` (kategori grupları, `getCategoryVisual`, `formatCategoryLabel` — eski "Home"/"Other" kayıtlarını Türkçe gösterir), `src/constants/groupIcons.js`, `src/constants/currencies.js`, `src/constants/avatars.js`, `src/components/Avatar.js`, `src/utils/money.js` (`formatMoney`, `parseAmount`), `src/utils/clipboard.js` (`expo-clipboard`), `src/utils/iban.js`. Ekranlar `useFocusEffect` ile odakta yenilenir.
 - Borç Özeti ekranı `screens/BalancesScreen.js` (Stack: `Balances`, Dashboard'daki alacak/borç kartından açılır).
 - API adresi `src/api/config.js` (Expo host IP:5107, `EXPO_PUBLIC_API_HOST/PORT` ile ezilebilir).
 - `contexts/AuthContext.js`: token ve user AsyncStorage'da; `login/register/logout/updateUser`; açılışta `/api/auth/me` ile doğrular.
 - `src/api/client.js` → `apiFetch(path, { method, body, auth, errorMessage })`: token'ı ekler, hata mesajını çözer (`ApiError`), 401'de logout. Doğrudan `fetch` kullanma. Şifre/e-posta kuralları `src/utils/validation.js` (backend `Security/PasswordPolicy.cs` ile aynı).
-- Ölü dosyalar: `screens/HomeScreen.js`, `FriendsScreen.js`, `CreateGroupScreen.js`, tüm `* 2.*` dosyaları.
+- Uygulama kimliği (`app.json`): ad TripSplitter, slug/scheme `tripsplitter`, bundle id / package `com.emrekaancan.tripsplitter`, koyu tema. İkonlar `assets/` (icon, adaptive-icon, splash-icon, favicon).
 
 ## Bilinen sorunlar
-Aşama 1–4'te çözülenler: 1 (güvenlik), 2 (ödeme kaybı), 3 (para birimi — grup bazında), 4 (katılımcı/bölüşüm/ödeyen), 5 (alacaklı onayı, kısmi ödeme), 6 (süresi dolan gruplar "süresi doldu" olarak listelenir, harcama eklenemez, ödemeler sürer), 7 (sahte transfer listesi), 8 (aktivite: pazartesi başlangıç, istemci saat dilimi), 9 (Dashboard odakta yenilenir, tek `api/me/balances`), 10 (IBAN backend'de; avatar ve grup fotoğrafı UI'a bağlı), 11 (e-posta normalizasyonu, ortak şifre kuralı), 13 (repo temizliği).
+Aşama 1–5'te çözülenler: 1 (güvenlik), 2 (ödeme kaybı), 3 (para birimi — grup bazında), 4 (katılımcı/bölüşüm/ödeyen), 5 (alacaklı onayı, kısmi ödeme), 6 (süresi dolan gruplar "süresi doldu" olarak listelenir, harcama eklenemez, ödemeler sürer), 7 (sahte transfer listesi), 8 (aktivite: pazartesi başlangıç, istemci saat dilimi), 9 (Dashboard odakta yenilenir, tek `api/me/balances`), 10 (IBAN backend'de; avatar ve grup fotoğrafı UI'a bağlı), 11 (e-posta normalizasyonu, ortak şifre kuralı), 12 (Türkçe metinler, app.json kimliği ve ikonlar), 13 (repo temizliği).
 
 Açık kalanlar:
-12. UI'da Türkçe/İngilizce karışık metinler (ör. kategori "Other", Dashboard "MY GROUPS"); `app.json` varsayılan (ad "Frontend", açık tema, beyaz splash, Expo yer tutucu ikon). → Aşama 5.
 14. Proje iCloud'lu `~/Documents` altında; bazı dosyalar cihazdan atılabiliyor ("Resource deadlock avoided"). Kalıcı çözüm: projeyi iCloud dışı bir klasöre (ör. `~/Developer/Split`) taşımak.
-15. Dashboard'daki "Favoriler/Sık kullanılanlar" ve bildirim tercihleri yalnızca cihazda (AsyncStorage) tutuluyor.
+15. Bildirim tercihleri yalnızca cihazda (AsyncStorage) tutuluyor ve henüz bir bildirim altyapısına bağlı değil. (Dashboard'daki cihaz-içi Favoriler/Sık kullanılanlar Aşama 5'te kaldırıldı.)
 
 ## Aşama planı
 ### Aşama 1 — Yedek ve temizlik

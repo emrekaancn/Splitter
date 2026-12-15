@@ -1,27 +1,30 @@
-import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../contexts/AuthContext';
-import LoginScreen from '../screens/LoginScreen'; // <-- SÜSLÜ PARANTEZ OLMAMALI
+import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import MainNavigator from './MainNavigator';
+import { theme } from '../theme.js';
 
 const Stack = createNativeStackNavigator();
+const logo = require('../../assets/icon.png');
 
 const AuthNavigator = () => {
   const { isAuthenticated, loading } = useAuth();
 
   if (loading) {
+    // Splash ekranıyla aynı zemin: açılışta renk sıçraması olmasın.
     return (
       <View style={styles.loadingScreen}>
-        <ActivityIndicator size="large" color="#00c17c" />
+        <Image source={logo} style={styles.logo} />
+        <ActivityIndicator size="small" color={theme.accent} />
         <Text style={styles.loadingText}>Oturum hazırlanıyor</Text>
       </View>
     );
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.bg } }}>
       {isAuthenticated ? (
         <Stack.Screen name="Main" component={MainNavigator} />
       ) : (
@@ -41,12 +44,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#090b0a',
+    gap: theme.space.md,
+    backgroundColor: theme.accentBg,
   },
-  loadingText: {
-    color: '#b7beb9',
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: 14,
-  },
+  logo: { width: 72, height: 72, borderRadius: theme.radius.xl, marginBottom: theme.space.sm },
+  loadingText: { color: theme.textOnDark, fontSize: theme.type.base, fontWeight: theme.weight.medium },
 });

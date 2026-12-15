@@ -9,10 +9,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { formatMoney } from '../utils/money';
+import { formatCategoryLabel, getCategoryVisual } from '../constants/categories';
 import { apiFetch } from '../api/client';
 import { getGroupIconOption as getGroupVisual } from '../constants/groupIcons';
 
-const TRANSACTION_BLUE = '#4aa3ff';
+const TRANSACTION_BLUE = theme.palette.blue;
 const GroupIcon = ({ option, size = 18 }) => {
   if (option.iconSet === 'MaterialCommunityIcons') {
     return <MaterialCommunityIcons name={option.icon} size={size} color={option.color} />;
@@ -21,13 +22,9 @@ const GroupIcon = ({ option, size = 18 }) => {
   return <Feather name={option.icon} size={size} color={option.color} />;
 };
 
-const ExpenseCategoryIcon = ({ visual, size = 18 }) => {
-  if (visual.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={visual.icon} size={size} color={visual.color} />;
-  }
-
-  return <Feather name={visual.icon} size={size} color={visual.color} />;
-};
+const ExpenseCategoryIcon = ({ visual, size = 18 }) => (
+  <Feather name={visual.icon} size={size} color={visual.color} />
+);
 
 export default function TransactionsScreen() {
   const insets = useSafeAreaInsets();
@@ -97,48 +94,9 @@ export default function TransactionsScreen() {
     });
   };
 
-  const getCategoryVisual = (category = '') => {
-    const normalized = category.toLocaleLowerCase('tr-TR');
-
-    if (/(yemek|restoran|market|içecek|kahve|tatlı|atıştırmalık|yiyecek)/.test(normalized)) {
-      return { icon: 'silverware-fork-knife', iconSet: 'MaterialCommunityIcons', color: '#10b981' };
-    }
-    if (/(ulaşım|araba|taksi|otobüs|metro|tren|uçak|yakıt|otopark)/.test(normalized)) {
-      return { icon: 'navigation', color: '#22d3ee' };
-    }
-    if (/(ev|home|kira|fatura|tamir|mobilya|temizlik|aidat|bahçe)/.test(normalized)) {
-      return { icon: 'home', color: '#f59e0b' };
-    }
-    if (/(eğlence|sinema|konser|bar|oyun|spor etkinliği|müze|etkinlik)/.test(normalized)) {
-      return { icon: 'film', color: '#ec4899' };
-    }
-    if (/(sağlık|doktor|ilaç|diş|terapi|spor salonu|sigorta)/.test(normalized)) {
-      return { icon: 'heart', color: '#ef4444' };
-    }
-    if (/(alışveriş|giyim|elektronik|hediye|kozmetik|ev eşyası|aksesuar)/.test(normalized)) {
-      return { icon: 'shopping-bag', color: '#f97316' };
-    }
-    if (/(eğitim|kurs|kitap|okul|online eğitim|sertifika)/.test(normalized)) {
-      return { icon: 'edit-3', color: '#a855f7' };
-    }
-    if (/(iş|ofis|toplantı|yazılım|ekipman|kargo)/.test(normalized)) {
-      return { icon: 'briefcase', color: '#3b82f6' };
-    }
-    if (/(konaklama|otel|airbnb|hostel|kamp|resort)/.test(normalized)) {
-      return { icon: 'map-pin', color: '#818cf8' };
-    }
-    if (/(finans|banka|banka ücreti|vergi|komisyon|borç|yatırım)/.test(normalized)) {
-      return { icon: 'credit-card', color: '#14b8a6' };
-    }
-    if (/(kişisel|bakım|kuaför|hobi|abonelik|bağış)/.test(normalized)) {
-      return { icon: 'user', color: '#eab308' };
-    }
-    return { icon: 'file-text', color: '#b8b8b8' };
-  };
-
   const renderExpense = ({ item }) => {
     const amount = Number(item.amount || 0);
-    const category = item.category || 'Kategori yok';
+    const category = formatCategoryLabel(item.category);
     const groupName = item.groupName || 'Grup yok';
     const categoryVisual = getCategoryVisual(category);
     const groupVisual = getGroupVisual({
@@ -193,7 +151,7 @@ export default function TransactionsScreen() {
     return (
       <View style={styles.container}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-          <Text style={styles.headerTitle}>ÖDEDİĞİM FATURALAR</Text>
+          <Text style={styles.headerTitle}>HARCAMALARIM</Text>
         </View>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
@@ -208,7 +166,7 @@ export default function TransactionsScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <View>
-          <Text style={styles.headerTitle}>ÖDEDİĞİM FATURALAR</Text>
+          <Text style={styles.headerTitle}>HARCAMALARIM</Text>
           <Text style={styles.headerSubtitle}>Gruplar adına yaptığın harcamalar</Text>
         </View>
         <TouchableOpacity style={styles.refreshBtn} onPress={onRefresh}>
@@ -251,15 +209,15 @@ const styles = StyleSheet.create({
     backgroundColor: theme.bg,
   },
   headerTitle: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
     letterSpacing: 1.2,
   },
   headerSubtitle: {
     color: theme.text,
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   refreshBtn: {
@@ -273,7 +231,7 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 12,
     color: theme.textSub,
-    fontSize: 14,
+    fontSize: theme.type.base,
   },
   list: {
     paddingHorizontal: 16,
@@ -285,23 +243,23 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginTop: 12,
   },
   emptySub: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginTop: 4,
   },
   expenseCard: {
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderRadius: 16,
     padding: 14,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#303030',
+    borderColor: theme.borderStrong,
   },
   expenseHeader: {
     flexDirection: 'row',
@@ -312,9 +270,9 @@ const styles = StyleSheet.create({
     width: 104,
     minHeight: 42,
     borderRadius: 15,
-    backgroundColor: '#101010',
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: '#2b2b2b',
+    borderColor: theme.borderStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -338,17 +296,17 @@ const styles = StyleSheet.create({
   },
   groupTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   category: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.accent,
-    fontWeight: '800',
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   expenseDate: {
-    fontSize: 11,
+    fontSize: theme.type.xs,
     color: theme.textSub,
     marginTop: 3,
   },
@@ -365,18 +323,18 @@ const styles = StyleSheet.create({
     borderColor: TRANSACTION_BLUE + '55',
   },
   amount: {
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     color: TRANSACTION_BLUE,
   },
   expenseDetails: {
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#2b2b2b',
+    borderTopColor: theme.borderStrong,
   },
   description: {
-    fontSize: 13,
+    fontSize: theme.type.md,
     color: theme.text,
-    fontWeight: '700',
+    fontWeight: theme.weight.medium,
   },
 });

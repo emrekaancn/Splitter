@@ -355,7 +355,7 @@ export default function TransfersScreen({ route, navigation }) {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         <LinearGradient
-          colors={['#063826', '#0b4c36', '#00a86b']}
+          colors={theme.gradients.hero}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.summaryCard}
@@ -524,14 +524,14 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     letterSpacing: 1.3,
   },
   headerTitle: {
     color: theme.text,
-    fontSize: 24,
-    fontWeight: '900',
+    fontSize: theme.type.h2,
+    fontWeight: theme.weight.bold,
     marginTop: 2,
   },
   content: {
@@ -542,19 +542,19 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     padding: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: theme.glassLight,
     marginBottom: 8,
   },
   summaryLabel: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     letterSpacing: 0.6,
   },
   summaryAmount: {
     color: theme.text,
-    fontSize: 34,
-    fontWeight: '900',
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
     marginTop: 6,
   },
   summaryFooter: {
@@ -567,20 +567,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: theme.glassLight,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
   },
   summaryPillText: {
     color: theme.text,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   sectionTitle: {
     color: theme.text,
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     marginTop: 20,
     marginBottom: 10,
   },
@@ -626,13 +626,13 @@ const styles = StyleSheet.create({
   },
   ibanLabel: {
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
   },
   ibanValue: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   ibanCopyButton: {
@@ -646,26 +646,26 @@ const styles = StyleSheet.create({
   },
   ibanCopyText: {
     color: theme.accent,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   ibanMissing: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
     marginTop: 12,
   },
   personName: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   personRole: {
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   transferMiddle: {
@@ -686,8 +686,8 @@ const styles = StyleSheet.create({
   },
   amount: {
     color: theme.accent,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   infoPill: {
@@ -703,8 +703,8 @@ const styles = StyleSheet.create({
   },
   infoPillText: {
     color: theme.amber,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   primaryButton: {
     minHeight: 44,
@@ -719,8 +719,8 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: theme.onAccent,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   flexButton: {
     flex: 1,
@@ -738,13 +738,13 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   rejectText: {
     color: theme.red,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   actionRow: {
     flexDirection: 'row',
@@ -766,25 +766,25 @@ const styles = StyleSheet.create({
   },
   mutedPillText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   pendingTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     lineHeight: 21,
   },
   pendingNote: {
     color: theme.textSub,
-    fontSize: 13,
+    fontSize: theme.type.md,
     fontStyle: 'italic',
     marginTop: 6,
   },
   pendingMeta: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 6,
   },
   rowCard: {
@@ -818,13 +818,13 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   rowMeta: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   rowRight: {
@@ -833,8 +833,8 @@ const styles = StyleSheet.create({
   },
   rowAmount: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
     marginLeft: 8,
   },
   rowAmountMuted: {
@@ -843,8 +843,8 @@ const styles = StyleSheet.create({
   },
   cancelLink: {
     color: theme.red,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     marginTop: 4,
   },
   loadingState: {
@@ -853,8 +853,8 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     marginTop: 12,
   },
   emptyCard: {
@@ -880,20 +880,20 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     color: theme.text,
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   emptySub: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
     lineHeight: 20,
     marginTop: 6,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -921,13 +921,13 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     color: theme.text,
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   modalText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     lineHeight: 19,
     textAlign: 'center',
     marginTop: 6,
@@ -936,8 +936,8 @@ const styles = StyleSheet.create({
   inputLabel: {
     alignSelf: 'flex-start',
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     marginTop: 12,
     marginBottom: 6,
   },
@@ -954,20 +954,20 @@ const styles = StyleSheet.create({
   amountInput: {
     flex: 1,
     color: theme.text,
-    fontSize: 22,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
     paddingVertical: 12,
   },
   amountSuffix: {
     color: theme.accent,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   noteInput: {
     width: '100%',
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     backgroundColor: theme.surface,
     borderRadius: 14,
     borderWidth: 1,

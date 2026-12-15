@@ -111,9 +111,9 @@ export default function AddFriendScreen({ navigation }) {
             disabled={sendingRequests.has(user.id)}
           >
             {sendingRequests.has(user.id) ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={theme.white} />
             ) : (
-              <Feather name="user-plus" size={16} color="#fff" />
+              <Feather name="user-plus" size={16} color={theme.white} />
             )}
             <Text style={styles.addFriendBtnText}>
               {sendingRequests.has(user.id) ? 'Gönderiliyor...' : 'Ekle'}
@@ -130,11 +130,11 @@ export default function AddFriendScreen({ navigation }) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <LinearGradient
-        colors={['#0d3d2e', '#0f4a38', '#115a45']}
+        colors={[theme.accentDeep, theme.palette.green700, theme.palette.green700]}
         style={[styles.header, { paddingTop: insets.top + 8 }]}
       >
         <TouchableOpacity style={styles.headerBtn} onPress={() => navigation.goBack()}>
-          <Feather name="arrow-left" size={24} color="#fff" />
+          <Feather name="arrow-left" size={24} color={theme.white} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>ARKADAŞ EKLE</Text>
         <View style={styles.headerPlaceholder} />
@@ -194,12 +194,12 @@ export default function AddFriendScreen({ navigation }) {
           ) : searchResults.length === 0 && !username.trim() ? (
             <View style={styles.welcomeState}>
               <LinearGradient
-                colors={['#0d3d2e', '#0f4a38', '#115a45']}
+                colors={[theme.accentDeep, theme.palette.green700, theme.palette.green700]}
                 style={styles.welcomeIcon}
               >
-                <Feather name="users" size={48} color="#fff" />
+                <Feather name="users" size={48} color={theme.white} />
               </LinearGradient>
-              <Text style={[styles.welcomeTitle, { color: '#00c17c' }]}>Arkadaşlarını Bul</Text>
+              <Text style={[styles.welcomeTitle, { color: theme.accent }]}>Arkadaşlarını Bul</Text>
               <Text style={styles.welcomeSub}>Kullanıcı adı yazarak yeni arkadaşlar ekleyebilirsin</Text>
               
               <View style={styles.tipsContainer}>
@@ -246,9 +246,9 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.medium,
+    color: theme.white,
     letterSpacing: 0.5,
   },
   headerPlaceholder: {
@@ -272,7 +272,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     paddingHorizontal: 16,
-    shadowColor: '#000',
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: theme.type.lg,
     color: theme.text,
     paddingVertical: 14,
   },
@@ -312,12 +312,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statNumber: {
-    fontSize: 24,
-    fontWeight: '700',
+    fontSize: theme.type.h2,
+    fontWeight: theme.weight.medium,
     color: theme.accent,
   },
   statLabel: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginTop: 2,
   },
@@ -329,8 +329,8 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   resultsHeader: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
     marginBottom: 12,
     textTransform: 'uppercase',
@@ -352,13 +352,13 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
   },
   emptyTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginTop: 12,
   },
   emptySub: {
-    fontSize: 14,
+    fontSize: theme.type.base,
     color: theme.textSub,
     marginTop: 8,
     textAlign: 'center',
@@ -372,9 +372,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   tryAgainText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
+    color: theme.white,
   },
   welcomeState: {
     alignItems: 'center',
@@ -390,18 +390,18 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   welcomeTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#00ffaa',
+    fontSize: theme.type.h1,
+    fontWeight: theme.weight.bold,
+    color: theme.mint,
     marginBottom: 8,
     letterSpacing: 1,
     textTransform: 'uppercase',
-    textShadowColor: 'rgba(0, 255, 170, 0.3)',
+    textShadowColor: theme.accentGlow,
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 4,
   },
   welcomeSub: {
-    fontSize: 16,
+    fontSize: theme.type.lg,
     color: theme.textSub,
     textAlign: 'center',
     lineHeight: 24,
@@ -416,8 +416,8 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
   },
   tipsTitle: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginBottom: 16,
   },
@@ -427,7 +427,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   tipText: {
-    fontSize: 14,
+    fontSize: theme.type.base,
     color: theme.textSub,
     marginLeft: 12,
     flex: 1,
@@ -459,20 +459,20 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   userAvatarText: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.medium,
     color: theme.accent,
   },
   userDetails: {
     flex: 1,
   },
   userName: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.text,
   },
   userUsername: {
-    fontSize: 14,
+    fontSize: theme.type.base,
     color: theme.textSub,
     marginTop: 2,
   },
@@ -497,9 +497,9 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   addFriendBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#fff',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
+    color: theme.white,
   },
   friendBadge: {
     flexDirection: 'row',
@@ -511,8 +511,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   friendText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     color: theme.accent,
   },
   requestSentBadge: {
@@ -525,8 +525,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   requestSentText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
   },
 });

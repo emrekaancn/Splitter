@@ -61,7 +61,7 @@ export default function TransferScreen() {
     return (
       <View style={styles.container}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-          <Text style={styles.headerTitle}>TRANSFERLER</Text>
+          <Text style={styles.headerTitle}>ÖDEMELER</Text>
         </View>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
@@ -75,7 +75,7 @@ export default function TransferScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Text style={styles.headerTitle}>TRANSFERLER</Text>
+        <Text style={styles.headerTitle}>ÖDEMELER</Text>
         <TouchableOpacity style={styles.refreshBtn} onPress={onRefresh}>
           <Feather name="refresh-cw" size={20} color={theme.text} />
         </TouchableOpacity>
@@ -153,8 +153,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.bg,
   },
   headerTitle: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
     letterSpacing: 1.2,
   },
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 12,
     color: theme.textSub,
-    fontSize: 14,
+    fontSize: theme.type.base,
   },
   scroll: {
     flex: 1,
@@ -184,13 +184,13 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginTop: 12,
   },
   emptySub: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginTop: 4,
   },
@@ -212,13 +212,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   transferGroup: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginBottom: 2,
   },
   transferDate: {
-    fontSize: 11,
+    fontSize: theme.type.xs,
     color: theme.textSub,
   },
   amountContainer: {
@@ -233,8 +233,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.red + '22',
   },
   amount: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
   },
   incomingText: {
     color: theme.accent,
@@ -253,13 +253,13 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   transferText: {
-    fontSize: 13,
+    fontSize: theme.type.md,
     color: theme.text,
     marginLeft: 8,
-    fontWeight: '600',
+    fontWeight: theme.weight.medium,
   },
   purpose: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginLeft: 24,
   },

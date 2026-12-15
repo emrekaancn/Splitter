@@ -11,8 +11,6 @@ import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 
 const NOTIFICATION_STORAGE_KEY = 'settings_notification_preferences';
-const LANGUAGE_STORAGE_KEY = 'settings_language_preference';
-const THEME_STORAGE_KEY = 'settings_theme_preference';
 const DEFAULT_NOTIFICATIONS = {
   expenseAdded: true,
   paymentReminder: true,
@@ -29,17 +27,6 @@ const NOTIFICATION_ITEMS = [
   { key: 'weeklySummary', title: 'Haftalık özet', subtitle: 'Haftanın harcama özetini gönder' },
 ];
 
-const LANGUAGE_OPTIONS = [
-  { key: 'tr', title: 'Türkçe', subtitle: 'Uygulamayı Türkçe kullan' },
-  { key: 'en', title: 'English', subtitle: 'English interface coming soon' },
-];
-
-const THEME_OPTIONS = [
-  { key: 'dark', title: 'Koyu', subtitle: 'Mevcut koyu Split teması' },
-  { key: 'light', title: 'Açık', subtitle: 'Açık tema yakında' },
-  { key: 'system', title: 'Sistem', subtitle: 'Cihaz ayarını takip et' },
-];
-
 export default function SettingsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { user, updateUser } = useAuth();
@@ -47,8 +34,6 @@ export default function SettingsScreen({ navigation }) {
   const [name, setName] = useState(user?.name || user?.Name || '');
   const [username, setUsername] = useState(user?.username || user?.Username || '');
   const [notifications, setNotifications] = useState(DEFAULT_NOTIFICATIONS);
-  const [language, setLanguage] = useState('tr');
-  const [appTheme, setAppTheme] = useState('dark');
   const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
@@ -58,14 +43,10 @@ export default function SettingsScreen({ navigation }) {
   const loadPreferences = async () => {
     try {
       const storedNotifications = await AsyncStorage.getItem(NOTIFICATION_STORAGE_KEY);
-      const storedLanguage = await AsyncStorage.getItem(LANGUAGE_STORAGE_KEY);
-      const storedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
 
       if (storedNotifications) {
         setNotifications({ ...DEFAULT_NOTIFICATIONS, ...JSON.parse(storedNotifications) });
       }
-      if (storedLanguage) setLanguage(storedLanguage);
-      if (storedTheme) setAppTheme(storedTheme);
     } catch (error) {
       console.log('Settings load error:', error);
     }
@@ -82,24 +63,6 @@ export default function SettingsScreen({ navigation }) {
       await AsyncStorage.setItem(NOTIFICATION_STORAGE_KEY, JSON.stringify(nextPreferences));
     } catch (error) {
       Alert.alert('Hata', 'Bildirim ayarı kaydedilemedi.');
-    }
-  };
-
-  const selectLanguage = async (nextLanguage) => {
-    setLanguage(nextLanguage);
-    try {
-      await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage);
-    } catch (error) {
-      Alert.alert('Hata', 'Dil tercihi kaydedilemedi.');
-    }
-  };
-
-  const selectTheme = async (nextTheme) => {
-    setAppTheme(nextTheme);
-    try {
-      await AsyncStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-    } catch (error) {
-      Alert.alert('Hata', 'Tema tercihi kaydedilemedi.');
     }
   };
 
@@ -145,7 +108,7 @@ export default function SettingsScreen({ navigation }) {
         </TouchableOpacity>
         <View style={styles.headerCopy}>
           <Text style={styles.eyebrow}>AYARLAR VE GİZLİLİK</Text>
-          <Text style={styles.title}>Hesap, görünüm ve güvenlik</Text>
+          <Text style={styles.title}>Hesap, bildirim ve güvenlik</Text>
         </View>
       </View>
 
@@ -193,11 +156,11 @@ export default function SettingsScreen({ navigation }) {
             disabled={savingProfile}
           >
             {savingProfile ? (
-              <ActivityIndicator color="#07110d" />
+              <ActivityIndicator color={theme.onAccent} />
             ) : (
               <>
                 <Text style={styles.saveButtonText}>Değişiklikleri kaydet</Text>
-                <Feather name="check" size={18} color="#07110d" />
+                <Feather name="check" size={18} color={theme.onAccent} />
               </>
             )}
           </TouchableOpacity>
@@ -218,74 +181,12 @@ export default function SettingsScreen({ navigation }) {
               <Switch
                 value={notifications[item.key]}
                 onValueChange={() => toggleNotification(item.key)}
-                trackColor={{ false: '#303030', true: theme.accent + '66' }}
-                thumbColor={notifications[item.key] ? theme.accent : '#777'}
-                ios_backgroundColor="#303030"
+                trackColor={{ false: theme.borderStrong, true: theme.accent + '66' }}
+                thumbColor={notifications[item.key] ? theme.accent : theme.textSub}
+                ios_backgroundColor={theme.borderStrong}
               />
             </View>
           ))}
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Feather name="globe" size={18} color={theme.accent} />
-            <Text style={styles.sectionTitle}>Dil seçimi</Text>
-          </View>
-          <View style={styles.segmentGroup}>
-            {LANGUAGE_OPTIONS.map((option) => (
-              <TouchableOpacity
-                key={option.key}
-                style={[
-                  styles.choiceRow,
-                  language === option.key && styles.choiceRowSelected,
-                ]}
-                activeOpacity={0.78}
-                onPress={() => selectLanguage(option.key)}
-              >
-                <View style={styles.preferenceCopy}>
-                  <Text style={styles.preferenceTitle}>{option.title}</Text>
-                  <Text style={styles.preferenceSubtitle}>{option.subtitle}</Text>
-                </View>
-                <View style={[
-                  styles.radioCircle,
-                  language === option.key && styles.radioCircleSelected,
-                ]}>
-                  {language === option.key && <View style={styles.radioDot} />}
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Feather name="moon" size={18} color={theme.accent} />
-            <Text style={styles.sectionTitle}>Tema seçimi</Text>
-          </View>
-          <View style={styles.segmentGroup}>
-            {THEME_OPTIONS.map((option) => (
-              <TouchableOpacity
-                key={option.key}
-                style={[
-                  styles.choiceRow,
-                  appTheme === option.key && styles.choiceRowSelected,
-                ]}
-                activeOpacity={0.78}
-                onPress={() => selectTheme(option.key)}
-              >
-                <View style={styles.preferenceCopy}>
-                  <Text style={styles.preferenceTitle}>{option.title}</Text>
-                  <Text style={styles.preferenceSubtitle}>{option.subtitle}</Text>
-                </View>
-                <View style={[
-                  styles.radioCircle,
-                  appTheme === option.key && styles.radioCircleSelected,
-                ]}>
-                  {appTheme === option.key && <View style={styles.radioDot} />}
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
         </View>
 
         <View style={styles.section}>
@@ -365,14 +266,14 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     letterSpacing: 1.3,
   },
   title: {
     color: theme.text,
-    fontSize: 21,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   scroll: {
@@ -384,10 +285,10 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   section: {
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#303030',
+    borderColor: theme.borderStrong,
     padding: 16,
   },
   sectionHeader: {
@@ -398,16 +299,16 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: theme.text,
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   field: {
     marginBottom: 14,
   },
   label: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     marginBottom: 8,
   },
   input: {
@@ -417,8 +318,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.border,
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     paddingHorizontal: 14,
   },
   usernameInputWrap: {
@@ -430,8 +331,8 @@ const styles = StyleSheet.create({
     top: 15,
     zIndex: 2,
     color: theme.accent,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   usernameInput: {
     paddingLeft: 34,
@@ -450,9 +351,9 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   saveButtonText: {
-    color: '#07110d',
-    fontSize: 15,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   preferenceRow: {
     minHeight: 64,
@@ -469,51 +370,15 @@ const styles = StyleSheet.create({
   },
   preferenceTitle: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   preferenceSubtitle: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 4,
     lineHeight: 17,
-  },
-  segmentGroup: {
-    gap: 8,
-  },
-  choiceRow: {
-    minHeight: 62,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.surface,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-  },
-  choiceRowSelected: {
-    borderColor: theme.accent + '88',
-    backgroundColor: theme.accentDim,
-  },
-  radioCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: theme.textDim,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioCircleSelected: {
-    borderColor: theme.accent,
-  },
-  radioDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: theme.accent,
   },
   privacyNotice: {
     minHeight: 58,
@@ -530,8 +395,8 @@ const styles = StyleSheet.create({
   privacyNoticeText: {
     flex: 1,
     color: theme.text,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     lineHeight: 18,
     marginLeft: 10,
   },

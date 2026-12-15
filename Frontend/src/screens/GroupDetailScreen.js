@@ -13,37 +13,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { theme } from '../theme.js';
 import { DEFAULT_CURRENCY } from '../constants/currencies';
 import { formatMoney } from '../utils/money';
+import { formatCategoryLabel, getCategoryVisual } from '../constants/categories';
 import { getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
 import Avatar from '../components/Avatar';
 
-const EXPENSE_CATEGORY_ICONS = [
-  { match: ['araba', 'taksi', 'otobüs', 'metro', 'tren', 'uçak', 'yakıt', 'otopark', 'ulaşım'], icon: 'navigation', color: '#22d3ee' },
-  { match: ['kira', 'fatura', 'tamir', 'mobilya', 'temizlik', 'aidat', 'bahçe', 'home'], icon: 'home', color: '#f59e0b' },
-  { match: ['yemek', 'market', 'içecek', 'kahve', 'tatlı', 'atıştırmalık', 'yiyecek'], icon: 'silverware-fork-knife', iconSet: 'MaterialCommunityIcons', color: '#10b981' },
-  { match: ['otel', 'airbnb', 'hostel', 'kamp', 'resort', 'konaklama'], icon: 'map-pin', color: '#818cf8' },
-  { match: ['sinema', 'konser', 'bar', 'oyun', 'spor etkinliği', 'müze', 'eğlence'], icon: 'music', color: '#ec4899' },
-  { match: ['giyim', 'elektronik', 'hediye', 'kozmetik', 'ev eşyası', 'aksesuar', 'alışveriş'], icon: 'shopping-bag', color: '#f97316' },
-  { match: ['doktor', 'ilaç', 'diş', 'terapi', 'spor salonu', 'sigorta', 'sağlık'], icon: 'activity', color: '#ef4444' },
-  { match: ['kurs', 'kitap', 'okul', 'online eğitim', 'sertifika', 'eğitim'], icon: 'edit-3', color: '#a855f7' },
-  { match: ['ofis', 'toplantı', 'yazılım', 'ekipman', 'kargo', 'iş'], icon: 'briefcase', color: '#3b82f6' },
-  { match: ['bakım', 'kuaför', 'hobi', 'abonelik', 'bağış', 'kişisel'], icon: 'user', color: '#eab308' },
-  { match: ['banka ücreti', 'vergi', 'komisyon', 'borç', 'yatırım', 'finans'], icon: 'credit-card', color: '#14b8a6' },
-];
-
-const getExpenseCategoryIcon = (category = '') => {
-  const normalized = category.toLocaleLowerCase('tr-TR');
-  return EXPENSE_CATEGORY_ICONS.find(item =>
-    item.match.some(keyword => normalized.includes(keyword))
-  ) || { icon: 'file-text', color: theme.accent };
-};
-
-const ExpenseCategoryIcon = ({ categoryIcon }) => {
-  if (categoryIcon.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={categoryIcon.icon} size={18} color={categoryIcon.color} />;
-  }
-
-  return <Feather name={categoryIcon.icon} size={18} color={categoryIcon.color} />;
-};
+const ExpenseCategoryIcon = ({ categoryIcon }) => (
+  <Feather name={categoryIcon.icon} size={18} color={categoryIcon.color} />
+);
 
 const BadgeIcon = ({ badge, size = 18 }) => {
   const iconName = badge.icon || 'award';
@@ -273,7 +249,7 @@ export default function GroupDetailScreen({ route, navigation }) {
   };
 
   const renderExpense = ({ item }) => {
-    const categoryIcon = getExpenseCategoryIcon(item.category);
+    const categoryIcon = getCategoryVisual(item.category);
     const expenseId = item.id ?? item.Id;
     const canModify = canModifyExpense(item);
     const payerLabel = item.paidByUserId === userId ? 'Sen ödedin' : `${item.paidByName || 'Bilinmiyor'} ödedi`;
@@ -298,7 +274,7 @@ export default function GroupDetailScreen({ route, navigation }) {
         </View>
 
         <View style={styles.expenseInfo}>
-          <Text style={styles.expenseTitle} numberOfLines={1}>{item.category}</Text>
+          <Text style={styles.expenseTitle} numberOfLines={1}>{formatCategoryLabel(item.category)}</Text>
           <Text style={styles.expenseMeta} numberOfLines={1}>
             {payerLabel}{item.description ? ` • ${item.description}` : ''}
           </Text>
@@ -378,7 +354,7 @@ export default function GroupDetailScreen({ route, navigation }) {
         ListHeaderComponent={
           <>
             <LinearGradient
-              colors={['#063826', '#0b4c36', '#00a86b']}
+              colors={theme.gradients.hero}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.summaryCard}
@@ -443,7 +419,7 @@ export default function GroupDetailScreen({ route, navigation }) {
                 </View>
                 {isCurrentUserAdmin && (
                   <TouchableOpacity style={styles.memberAddButton} activeOpacity={0.78} onPress={openMemberModal}>
-                    <Feather name="user-plus" size={16} color="#07110d" />
+                    <Feather name="user-plus" size={16} color={theme.onAccent} />
                     <Text style={styles.memberAddButtonText}>Arkadaş ekle</Text>
                   </TouchableOpacity>
                 )}
@@ -568,9 +544,9 @@ export default function GroupDetailScreen({ route, navigation }) {
                       onPress={() => addFriendToGroup(friend)}
                     >
                       {addingMemberId === friend.id ? (
-                        <ActivityIndicator size="small" color="#07110d" />
+                        <ActivityIndicator size="small" color={theme.onAccent} />
                       ) : (
-                        <Feather name="plus" size={17} color="#07110d" />
+                        <Feather name="plus" size={17} color={theme.onAccent} />
                       )}
                     </TouchableOpacity>
                   </View>
@@ -612,7 +588,7 @@ export default function GroupDetailScreen({ route, navigation }) {
                 disabled={deletingExpenseId !== null}
               >
                 {deletingExpenseId !== null ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={theme.white} />
                 ) : (
                   <Text style={styles.deleteAcceptText}>Evet</Text>
                 )}
@@ -689,8 +665,8 @@ const styles = StyleSheet.create({
   expiredText: {
     flex: 1,
     color: theme.amber,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 17,
   },
   actionDisabled: {
@@ -702,14 +678,14 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     letterSpacing: 1.3,
   },
   headerTitle: {
     color: theme.text,
-    fontSize: 24,
-    fontWeight: '900',
+    fontSize: theme.type.h2,
+    fontWeight: theme.weight.bold,
     marginTop: 2,
   },
   content: {
@@ -720,19 +696,19 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     padding: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: theme.glassLight,
     marginBottom: 14,
   },
   summaryLabel: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     letterSpacing: 0.6,
   },
   summaryAmount: {
-    color: '#fff',
-    fontSize: 34,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
     marginTop: 6,
   },
   summaryFooter: {
@@ -745,15 +721,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: theme.glassLight,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
   },
   summaryPillText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.white,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   actionRow: {
     flexDirection: 'row',
@@ -764,16 +740,16 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 54,
     borderRadius: 18,
-    backgroundColor: '#fff',
+    backgroundColor: theme.accent,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   primaryActionText: {
-    color: '#063826',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   secondaryAction: {
     flex: 1,
@@ -789,14 +765,14 @@ const styles = StyleSheet.create({
   },
   secondaryActionText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   memberPanel: {
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#303030',
+    borderColor: theme.borderStrong,
     padding: 14,
     marginBottom: 18,
   },
@@ -809,13 +785,13 @@ const styles = StyleSheet.create({
   },
   memberPanelTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   memberPanelSub: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   memberAddButton: {
@@ -829,9 +805,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   memberAddButtonText: {
-    color: '#07110d',
-    fontSize: 12,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   memberChips: {
     gap: 8,
@@ -856,20 +832,20 @@ const styles = StyleSheet.create({
   },
   memberChipText: {
     color: theme.text,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   memberAdminText: {
     color: theme.accent,
-    fontSize: 9,
-    fontWeight: '900',
+    fontSize: theme.type.tiny,
+    fontWeight: theme.weight.bold,
     marginTop: 1,
   },
   badgePanel: {
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#303030',
+    borderColor: theme.borderStrong,
     padding: 14,
     marginBottom: 18,
   },
@@ -881,13 +857,13 @@ const styles = StyleSheet.create({
   },
   badgePanelTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   badgePanelSub: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   badgeGrid: {
@@ -914,19 +890,19 @@ const styles = StyleSheet.create({
   },
   weeklyBadgeTitle: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   weeklyBadgeRecipient: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 5,
   },
   weeklyBadgeAmount: {
     color: theme.accent,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
     marginTop: 8,
   },
   badgeEmpty: {
@@ -941,8 +917,8 @@ const styles = StyleSheet.create({
   },
   badgeEmptyText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
   },
   sectionHeader: {
@@ -953,13 +929,13 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: theme.text,
-    fontSize: 17,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   sectionCount: {
     color: theme.accent,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -994,19 +970,19 @@ const styles = StyleSheet.create({
   },
   expenseTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   expenseMeta: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 4,
   },
   expenseShareText: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   expenseRight: {
@@ -1027,8 +1003,8 @@ const styles = StyleSheet.create({
   },
   expenseAmount: {
     color: theme.accent,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     marginBottom: 8,
   },
   deleteButton: {
@@ -1045,8 +1021,8 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     marginTop: 12,
   },
   emptyCard: {
@@ -1072,20 +1048,20 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     color: theme.text,
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   emptySub: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
     lineHeight: 20,
     marginTop: 8,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -1108,8 +1084,8 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     color: theme.text,
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   modalState: {
     minHeight: 130,
@@ -1119,8 +1095,8 @@ const styles = StyleSheet.create({
   },
   modalStateText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   memberModalScroll: {
     maxHeight: 420,
@@ -1147,8 +1123,8 @@ const styles = StyleSheet.create({
   },
   friendAvatarText: {
     color: theme.accent,
-    fontSize: 15,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   friendInfo: {
     flex: 1,
@@ -1156,13 +1132,13 @@ const styles = StyleSheet.create({
   },
   friendName: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   friendUsername: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 2,
   },
   friendAddButton: {
@@ -1177,9 +1153,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     borderRadius: 24,
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderWidth: 1,
-    borderColor: '#343434',
+    borderColor: theme.borderStrong,
     padding: 20,
     alignItems: 'center',
   },
@@ -1194,13 +1170,13 @@ const styles = StyleSheet.create({
   },
   deleteConfirmTitle: {
     color: theme.text,
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   deleteConfirmText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     lineHeight: 20,
     textAlign: 'center',
     marginTop: 8,
@@ -1223,20 +1199,20 @@ const styles = StyleSheet.create({
   },
   deleteCancelText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   deleteAcceptButton: {
     flex: 1,
     minHeight: 46,
     borderRadius: 16,
-    backgroundColor: '#991b1b',
+    backgroundColor: theme.dangerDeep,
     alignItems: 'center',
     justifyContent: 'center',
   },
   deleteAcceptText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
 });

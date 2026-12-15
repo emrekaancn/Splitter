@@ -1,366 +1,168 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
 import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet,
-  Dimensions, ImageBackground, Modal, Alert, ActivityIndicator, Share
+  View, Text, ScrollView, TouchableOpacity, StyleSheet, Image,
+  Modal, Alert, ActivityIndicator, Share, RefreshControl
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather } from '../components/PhosphorIcon';
+import Avatar from '../components/Avatar';
 import { theme } from '../theme.js';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
-import { getGroupIconOption } from '../constants/groupIcons';
+import { getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
 import { DEFAULT_CURRENCY } from '../constants/currencies';
 import { formatMoney } from '../utils/money';
-import Avatar from '../components/Avatar';
 
-const { width } = Dimensions.get('window');
-const GroupTypeIcon = ({ option, size, color }) => {
-  if (option.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={option.icon} size={size} color={color} />;
-  }
+const { type, weight, space, radius } = theme;
+const PREVIEW_LIMIT = 4;
 
-  return <Feather name={option.icon} size={size} color={color} />;
+const greetingFor = (date = new Date()) => {
+  const hour = date.getHours();
+  if (hour < 6) return 'İyi geceler';
+  if (hour < 12) return 'Günaydın';
+  if (hour < 18) return 'İyi günler';
+  return 'İyi akşamlar';
 };
 
-// Simple Balance Card with premium green gradient
-function BalanceCard({ balance, onAddExpense }) {
-  return (
-    <LinearGradient
-      colors={['#006644', '#00a878', '#00c17c', '#00d488', '#00e5a0', '#00f7a6']}
-      style={styles.balanceCard}
-    >
-      <View style={styles.balanceContent}>
-        <Text style={styles.balanceLabel}>TOPLAM BAKİYE</Text>
-        <Text style={styles.balanceAmount}>{formatMoney(balance)}</Text>
-        <TouchableOpacity style={styles.addExpenseBtn} onPress={onAddExpense}>
-          <Feather name="plus" size={20} color="#fff" />
-          <Text style={styles.addExpenseText}>HARCAMA EKLE</Text>
-        </TouchableOpacity>
-      </View>
-    </LinearGradient>
-  );
-}
-
-// Receivables & Payables kartı — yeşil gradient, tam genişlik
-function ReceivablesCard({ totals = [], pendingToConfirm = 0, onPress }) {
-  // Birden fazla para birimi varsa en hacimli olan gösterilir (backend sıralı döner).
-  const primary = totals[0] || { currency: DEFAULT_CURRENCY, receivable: 0, payable: 0, net: 0 };
-  const otherCurrencyCount = Math.max(totals.length - 1, 0);
-  const receivables = Number(primary.receivable || 0);
-  const payables = -Number(primary.payable || 0);
+// ── Net bakiye kartı ─────────────────────────────────────────────
+function NetBalanceCard({ totals = [], loading, onPress }) {
+  // Birden fazla para birimi varsa en çok hareket olan öne çıkar; diğerleri altta listelenir.
+  const [primary, ...others] = totals.length > 0
+    ? totals
+    : [{ currency: DEFAULT_CURRENCY, receivable: 0, payable: 0, net: 0 }];
   const net = Number(primary.net || 0);
-  const money = (value) => formatMoney(value, primary.currency);
+  const hint = net > 0
+    ? 'Sana ödenecek tutar, borcundan fazla'
+    : net < 0 ? 'Ödemen gereken tutar, alacağından fazla' : 'Herkesle ödeştin';
 
   return (
-    <TouchableOpacity style={localStyles.receivablesWrapper} activeOpacity={0.9} onPress={onPress}>
-      <ImageBackground
-        source={require('../../assets/receivables-bg.png')}
-        style={localStyles.receivablesCard}
-        imageStyle={localStyles.receivablesBackgroundImage}
+    <TouchableOpacity activeOpacity={0.9} onPress={onPress}>
+      <LinearGradient
+        colors={theme.gradients.hero}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.hero}
       >
-        <View style={localStyles.receivablesOverlay}>
-          <View style={localStyles.receivablesContent}>
-            <View style={localStyles.receivablesLeft}>
-              <View style={localStyles.receivablesHeader}>
-                <Text style={localStyles.cardLabel}>ALACAK & BORÇ</Text>
-              </View>
-              <View style={localStyles.balancesColumn}>
-                <View>
-                  <Text style={localStyles.balanceLabel}>Sana ödenecek</Text>
-                  <Text style={[localStyles.balanceAmount, { color: theme.accent }]}>
-                    {money(receivables)}
-                  </Text>
-                </View>
-                <View style={localStyles.balanceItemSecond}>
-                  <Text style={localStyles.balanceLabel}>Senin ödeyeceğin</Text>
-                  <Text style={[localStyles.balanceAmount, { color: theme.red }]}>
-                    {money(Math.abs(payables))}
-                  </Text>
-                </View>
-              </View>
+        <View style={styles.heroTop}>
+          <Text style={styles.heroLabel}>Net durumun</Text>
+          <View style={styles.heroLink}>
+            <Text style={styles.heroLinkText}>Ayrıntılar</Text>
+            <Feather name="chevron-right" size={14} color={theme.textOnDark} />
+          </View>
+        </View>
+
+        {loading ? (
+          <ActivityIndicator color={theme.text} style={styles.heroLoader} />
+        ) : (
+          <>
+            <Text style={styles.heroAmount} numberOfLines={1} adjustsFontSizeToFit>
+              {formatMoney(net, primary.currency, { signed: true })}
+            </Text>
+            <Text style={styles.heroHint}>{hint}</Text>
+          </>
+        )}
+
+        <View style={styles.heroPills}>
+          <View style={styles.heroPill}>
+            <Feather name="arrow-down" size={14} color={theme.mint} />
+            <View>
+              <Text style={styles.heroPillLabel}>Alacağın</Text>
+              <Text style={styles.heroPillValue}>{formatMoney(primary.receivable, primary.currency)}</Text>
             </View>
-            <View style={localStyles.receivablesRight}>
-              <LinearGradient
-                colors={['rgba(6, 38, 26, 0.82)', 'rgba(3, 18, 12, 0.66)', 'rgba(0, 193, 124, 0.12)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={localStyles.netSummary}
-              >
-                <View style={[
-                  localStyles.netIcon,
-                  net >= 0 ? localStyles.netIconPositive : localStyles.netIconNegative
-                ]}>
-                <Feather
-                  name={net >= 0 ? 'trending-up' : 'trending-down'}
-                  size={18}
-                  color="#fff"
-                />
-                </View>
-                <Text style={localStyles.netSummaryLabel}>Net durum</Text>
-                <Text style={[
-                  localStyles.netSummaryValue,
-                  net >= 0 ? localStyles.netPositive : localStyles.netNegative
-                ]}>
-                  {formatMoney(net, primary.currency, { signed: true })}
-                </Text>
-                <Text style={localStyles.netSummaryHint}>
-                  {pendingToConfirm > 0
-                    ? `${pendingToConfirm} ödeme onayını bekliyor`
-                    : otherCurrencyCount > 0 ? `+${otherCurrencyCount} para birimi · Ayrıntılar` : 'Ayrıntılar →'}
-                </Text>
-              </LinearGradient>
+          </View>
+          <View style={styles.heroPill}>
+            <Feather name="arrow-up" size={14} color={theme.red} />
+            <View>
+              <Text style={styles.heroPillLabel}>Borcun</Text>
+              <Text style={styles.heroPillValue}>{formatMoney(primary.payable, primary.currency)}</Text>
             </View>
           </View>
         </View>
-      </ImageBackground>
+
+        {others.map(total => (
+          <Text key={total.currency} style={styles.heroOther}>
+            {total.currency}: {formatMoney(total.net, total.currency, { signed: true })}
+          </Text>
+        ))}
+      </LinearGradient>
     </TouchableOpacity>
   );
 }
 
-// Favorites — halfCard boyutunda, MyGroups ile aynı stil
-function FavoritesCard({ favorites, onMenu, onItemPress }) {
+function SectionHeader({ title, actionLabel, onAction }) {
   return (
-    <View style={localStyles.halfCard}>
-      <View style={localStyles.cardHeader}>
-        <Text style={localStyles.cardLabelDark}>FAVORITES</Text>
-        <TouchableOpacity onPress={onMenu}>
-          <Feather name="more-vertical" size={18} color={theme.textSub} />
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {actionLabel && (
+        <TouchableOpacity onPress={onAction} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={styles.sectionAction}>{actionLabel}</Text>
         </TouchableOpacity>
-      </View>
-      {favorites.length === 0 ? (
-        <View style={localStyles.favoriteEmpty}>
-          <Feather name="star" size={20} color={theme.textDim} />
-          <Text style={localStyles.favoriteEmptyText}>Henüz favori yok</Text>
-        </View>
-      ) : (
-        favorites.slice(0, 3).map((fav) => (
-          <TouchableOpacity
-            key={fav.id}
-            style={localStyles.groupRow}
-            onPress={() => onItemPress?.(fav)}
-            activeOpacity={0.7}
-          >
-            <View style={[localStyles.groupThumb, { backgroundColor: theme.accent + '22' }]}>
-              <Feather name="user" size={16} color={theme.accent} />
-            </View>
-            <View style={localStyles.groupInfo}>
-              <Text style={localStyles.groupName}>{fav.name}</Text>
-              <Text style={localStyles.groupMembers}>@{fav.username}</Text>
-            </View>
-            <Feather name="star" size={14} color={theme.accent} />
-          </TouchableOpacity>
-        ))
       )}
     </View>
   );
 }
-
-// Add Expense kartı — sabit, sade
-function AddExpenseCard({ onPress }) {
-  return (
-    <TouchableOpacity
-      style={[localStyles.halfCard, localStyles.addExpenseCard]}
-      onPress={onPress}
-      activeOpacity={0.8}
-    >
-      <Text style={localStyles.cardLabelDark}>ADD EXPENSE</Text>
-      <View style={localStyles.addExpenseBody}>
-        <View style={localStyles.addExpenseCircle}>
-          <Feather name="plus" size={52} color="rgba(255,255,255,0.7)" />
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-// Frequent Users — en çok transaction yapılan kullanıcılar
-function FrequentUsersCard({ users = [], onMenu, onUserPress }) {
-  return (
-    <View style={[localStyles.halfCard, localStyles.frequentUsersCard]}>
-      <View style={localStyles.cardHeader}>
-        <Text style={localStyles.cardLabelDark}>SIK KULLANILANLAR</Text>
-        <TouchableOpacity onPress={onMenu}>
-          <Feather name="more-vertical" size={18} color={theme.textSub} />
-        </TouchableOpacity>
-      </View>
-      
-      {users.length === 0 ? (
-        <View style={localStyles.emptyContainer}>
-          <Feather name="users" size={24} color={theme.textDim} />
-          <Text style={localStyles.emptyText}>Henüz sık kullanılan yok</Text>
-        </View>
-      ) : (
-        users.slice(0, 3).map((frequentUser) => {
-          const displayName = frequentUser.name || frequentUser.username || 'Kullanıcı';
-
-          return (
-          <TouchableOpacity
-            key={frequentUser.id}
-            style={localStyles.frequentUserRow}
-            onPress={() => onUserPress?.(frequentUser)}
-            activeOpacity={0.7}
-          >
-            <View style={[localStyles.userThumb, { backgroundColor: theme.accent + '22' }]}>
-              <Text style={[localStyles.userThumbText, { color: theme.accent }]}>
-                {displayName.charAt(0).toUpperCase()}
-              </Text>
-            </View>
-            <View style={localStyles.userInfo}>
-              <Text style={localStyles.userName}>{displayName}</Text>
-              <View style={localStyles.userStats}>
-                <Text style={localStyles.transactionCount}>@{frequentUser.username}</Text>
-              </View>
-              <Text style={localStyles.lastTransaction}>Sık kullanılan kişi</Text>
-            </View>
-            <View style={localStyles.userBadge}>
-              <Feather name="zap" size={12} color={theme.accent} />
-            </View>
-          </TouchableOpacity>
-          );
-        })
-      )}
-    </View>
-  );
-}
-
-// My Groups
-function MyGroupsCard({ groups, onGroupPress, onMenu }) {
-  const displayGroups = groups.slice(0, 3).map((g) => ({
-    id: g.id,
-    name: g.name,
-    members: g.members?.length ?? 0,
-    fund: null,
-    description: g.description || g.Description,
-  }));
-
-  return (
-    <View style={[localStyles.halfCard, localStyles.groupsCard]}>
-      <View style={localStyles.cardHeader}>
-        <Text style={localStyles.cardLabelDark}>MY GROUPS</Text>
-        <TouchableOpacity onPress={onMenu}>
-          <Feather name="more-vertical" size={18} color={theme.textSub} />
-        </TouchableOpacity>
-      </View>
-      {displayGroups.length === 0 ? (
-        <View style={localStyles.groupEmpty}>
-          <Feather name="users" size={22} color={theme.textDim} />
-          <Text style={localStyles.groupEmptyTitle}>Henüz grup yok</Text>
-          <Text style={localStyles.groupEmptySub}>Groups sekmesinden yeni grup oluşturabilirsin.</Text>
-        </View>
-      ) : (
-        displayGroups.map((g) => {
-          const iconOption = getGroupIconOption(g);
-          const accent = iconOption.color || theme.accent;
-
-          return (
-            <TouchableOpacity
-              key={g.id}
-              style={localStyles.groupRow}
-              onPress={() => onGroupPress && onGroupPress(g)}
-              activeOpacity={0.7}
-            >
-              <View style={[localStyles.groupThumb, { backgroundColor: accent + '22' }]}>
-                <GroupTypeIcon option={iconOption} size={16} color={accent} />
-              </View>
-              <View style={localStyles.groupInfo}>
-                <Text style={localStyles.groupName}>{g.name}</Text>
-                <Text style={localStyles.groupMembers}>{g.members} üye</Text>
-                {g.fund && (
-                  <View style={localStyles.fundRow}>
-                    <View style={localStyles.fundBar}>
-                      <View
-                        style={[
-                          localStyles.fundBarFill,
-                          { width: `${(g.fund.current / g.fund.target) * 100}%` },
-                        ]}
-                      />
-                    </View>
-                    <Text style={localStyles.fundText}>
-                      Travel Fund: ${g.fund.current.toLocaleString()}/${g.fund.target.toLocaleString()}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </TouchableOpacity>
-          );
-        })
-      )}
-    </View>
-  );
-}
-
 
 export default function DashboardScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
+  const userId = user?.id ?? user?.Id ?? user?.userId;
+  const rootNavigation = navigation.getParent() ?? navigation;
+
   const [groups, setGroups] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [friends, setFriends] = useState([]);
   const [friendRequests, setFriendRequests] = useState([]);
-  const [favorites, setFavorites] = useState([]);
-  const [frequentUsers, setFrequentUsers] = useState([]);
-  const [mainMenuVisible, setMainMenuVisible] = useState(false);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
   const [friendCenterVisible, setFriendCenterVisible] = useState(false);
   const [friendRequestsVisible, setFriendRequestsVisible] = useState(false);
   const [friendsListVisible, setFriendsListVisible] = useState(false);
-  const [favoritesMenuVisible, setFavoritesMenuVisible] = useState(false);
-  const [favoritePickerVisible, setFavoritePickerVisible] = useState(false);
-  const [favoriteDeleteVisible, setFavoriteDeleteVisible] = useState(false);
-  const [frequentPickerVisible, setFrequentPickerVisible] = useState(false);
-  const [friendsLoading, setFriendsLoading] = useState(false);
-  const [balanceSummary, setBalanceSummary] = useState(null);
-  const profileInitial = (user?.name || user?.username || 'K').trim().charAt(0).toUpperCase();
-  const favoritesStorageKey = `dashboard_favorites_${user?.id || user?.email || 'local'}`;
-  const frequentUsersStorageKey = `dashboard_frequent_users_${user?.id || user?.email || 'local'}`;
 
-  // Bakiyeler ekran her odaklandığında yenilenir (harcama/ödeme sonrası dönüşte güncel kalsın).
-  useFocusEffect(useCallback(() => {
-    fetchGroupsAndBalances();
-  }, [user?.id]));
+  const firstName = (user?.name || user?.username || '').trim().split(' ')[0];
+  const people = summary?.people || [];
+  const groupBalances = Object.fromEntries((summary?.groups || []).map(g => [g.groupId, g]));
+  // Önce aktif gruplar, sonra bakiyesi büyük olanlar (ödeşilmiş gruplar altta).
+  const sortedGroups = [...groups].sort((a, b) =>
+    Number(Boolean(a.isExpired)) - Number(Boolean(b.isExpired)) ||
+    Math.abs(Number(groupBalances[b.id]?.balance || 0)) - Math.abs(Number(groupBalances[a.id]?.balance || 0)));
 
-  useEffect(() => {
-    loadFavorites();
-    loadFrequentUsers();
-    fetchFriends();
-    fetchFriendRequests();
-  }, [user?.id]);
-
-  const loadFavorites = async () => {
-    try {
-      const storedFavorites = await AsyncStorage.getItem(favoritesStorageKey);
-      setFavorites(storedFavorites ? JSON.parse(storedFavorites) : []);
-    } catch (error) {
-      console.log('Favorites load error:', error);
-      setFavorites([]);
-    }
-  };
-
-  const persistFavorites = async (nextFavorites) => {
-    setFavorites(nextFavorites);
-    await AsyncStorage.setItem(favoritesStorageKey, JSON.stringify(nextFavorites));
-  };
-
-  const loadFrequentUsers = async () => {
-    try {
-      const storedUsers = await AsyncStorage.getItem(frequentUsersStorageKey);
-      setFrequentUsers(storedUsers ? JSON.parse(storedUsers) : []);
-    } catch (error) {
-      console.log('Frequent users load error:', error);
-      setFrequentUsers([]);
-    }
-  };
-
-  const persistFrequentUsers = async (nextUsers) => {
-    setFrequentUsers(nextUsers);
-    await AsyncStorage.setItem(frequentUsersStorageKey, JSON.stringify(nextUsers));
-  };
-
-  const fetchFriends = async () => {
-    const userId = user?.id ?? user?.Id ?? user?.userId;
+  // ── Veri ──────────────────────────────────────────────────────
+  // İki istek: grup listesi + tüm bakiyelerin özeti. Ekran her odaklandığında yenilenir.
+  const loadDashboard = async () => {
     if (!userId) return;
 
+    const [groupsResult, summaryResult] = await Promise.allSettled([
+      apiFetch(`/api/Split/users/${userId}/groups`),
+      apiFetch('/api/me/balances'),
+    ]);
+
+    if (groupsResult.status === 'fulfilled') {
+      setGroups(Array.isArray(groupsResult.value) ? groupsResult.value : []);
+    }
+    if (summaryResult.status === 'fulfilled') {
+      setSummary(summaryResult.value);
+    } else {
+      console.log('Balance summary error:', summaryResult.reason);
+    }
+    setLoading(false);
+    setRefreshing(false);
+  };
+
+  useFocusEffect(useCallback(() => {
+    loadDashboard();
+    fetchFriendRequests();
+  }, [userId]));
+
+  useEffect(() => {
+    fetchFriends();
+  }, [userId]);
+
+  const fetchFriends = async () => {
+    if (!userId) return;
     setFriendsLoading(true);
     try {
       const data = await apiFetch(`/api/friends/list/${userId}`);
@@ -373,12 +175,7 @@ export default function DashboardScreen({ navigation }) {
   };
 
   const fetchFriendRequests = async () => {
-    const userId = user?.id ?? user?.Id ?? user?.userId;
-    if (!userId) {
-      setFriendRequests([]);
-      return;
-    }
-
+    if (!userId) return;
     try {
       const data = await apiFetch(`/api/friends/requests/${userId}`);
       setFriendRequests(Array.isArray(data) ? data : []);
@@ -387,59 +184,45 @@ export default function DashboardScreen({ navigation }) {
     }
   };
 
-  // İki istek: grup listesi + tüm bakiyelerin özeti (eskiden grup başına ayrı istek atılıyordu).
-  const fetchGroupsAndBalances = async () => {
-    const userId = user?.id ?? user?.Id ?? user?.userId;
-    if (!userId) {
-      setGroups([]);
-      setBalanceSummary(null);
-      return;
+  const respondToFriendRequest = async (friendshipId, action) => {
+    try {
+      await apiFetch(`/api/friends/${action}/${friendshipId}`, {
+        method: 'POST',
+        errorMessage: 'İstek güncellenemedi.',
+      });
+      setFriendRequests(prev => prev.filter(request => request.id !== friendshipId));
+      await Promise.all([fetchFriendRequests(), fetchFriends()]);
+    } catch (error) {
+      Alert.alert('Hata', error.message || 'İstek güncellenemedi.');
     }
+  };
 
-    const [groupsResult, summaryResult] = await Promise.allSettled([
-      apiFetch(`/api/Split/users/${userId}/groups`),
-      apiFetch('/api/me/balances'),
-    ]);
+  // ── Gezinme ───────────────────────────────────────────────────
+  const openBalances = () => rootNavigation.navigate('Balances');
+  const openAddExpense = () => rootNavigation.navigate('AddExpense');
+  const openGroups = () => navigation.navigate('Groups');
+  const openGroup = (group) => rootNavigation.navigate('GroupDetail', { groupId: group.id, groupName: group.name });
 
-    if (groupsResult.status === 'fulfilled') {
-      setGroups(Array.isArray(groupsResult.value) ? groupsResult.value : []);
-    }
-    if (summaryResult.status === 'fulfilled') {
-      setBalanceSummary(summaryResult.value);
+  const openPerson = (person) => {
+    // Tek grupta borç/alacak varsa doğrudan o grubun Ödemeler ekranı, yoksa özet.
+    if (person.groups?.length === 1) {
+      rootNavigation.navigate('Transfers', { groupId: person.groups[0].groupId });
     } else {
-      console.log('Balance summary error:', summaryResult.reason);
+      openBalances();
     }
   };
 
-
-  const handleAddExpense = () => {
-    const rootNavigation = navigation.getParent() ?? navigation;
-    rootNavigation.navigate('AddExpense');
+  const closeMenuAnd = (action) => () => {
+    setMenuVisible(false);
+    action();
   };
 
-  const openGroupDetail = (groupId, groupName) => {
-    const rootNavigation = navigation.getParent() ?? navigation;
-    rootNavigation.navigate('GroupDetail', { groupId, groupName });
-  };
-
-  const handleFavoritePress = (favorite) => {
-    navigation.navigate('Transfer');
-  };
-
-  const openFavoriteAdd = () => {
-    setFavoritesMenuVisible(false);
-    fetchFriends();
-    setFavoritePickerVisible(true);
-  };
-
-  const openFavoriteDelete = () => {
-    setFavoritesMenuVisible(false);
-    setFavoriteDeleteVisible(true);
-  };
-
-  const openFrequentUserPicker = () => {
-    fetchFriends();
-    setFrequentPickerVisible(true);
+  const inviteFriends = async () => {
+    try {
+      await Share.share({ message: 'TripSplitter ile grup harcamalarını kolayca takip edelim.' });
+    } catch {
+      Alert.alert('Hata', 'Davet paylaşımı açılamadı.');
+    }
   };
 
   const openFriendCenter = () => {
@@ -448,403 +231,297 @@ export default function DashboardScreen({ navigation }) {
     setFriendCenterVisible(true);
   };
 
-  const openFriendRequests = () => {
-    setFriendCenterVisible(false);
-    fetchFriendRequests();
-    setFriendRequestsVisible(true);
-  };
-
-  const openFriendsList = () => {
-    setFriendCenterVisible(false);
-    fetchFriends();
-    setFriendsListVisible(true);
-  };
-
-  const goToAddFriend = () => {
-    setFriendCenterVisible(false);
-    const rootNavigation = navigation.getParent() ?? navigation;
-    rootNavigation.navigate('AddFriend');
-  };
-
-  const respondToFriendRequest = async (friendshipId, action) => {
-    try {
-      await apiFetch(`/api/friends/${action}/${friendshipId}`, {
-        method: 'POST',
-        errorMessage: 'İstek güncellenemedi.',
-      });
-
-      setFriendRequests((prev) => prev.filter((request) => request.id !== friendshipId));
-      await fetchFriendRequests();
-      await fetchFriends();
-      Alert.alert('Başarılı', action === 'accept' ? 'Arkadaşlık isteği kabul edildi.' : 'Arkadaşlık isteği reddedildi.');
-    } catch (error) {
-      Alert.alert('Hata', error.message || 'İstek güncellenemedi.');
-    }
-  };
-
-  const addFavorite = async (friend) => {
-    if (favorites.some((favorite) => favorite.id === friend.id)) {
-      Alert.alert('Zaten favorilerde', `${friend.name} zaten favorilerinde.`);
-      return;
-    }
-
-    try {
-      await persistFavorites([...favorites, friend]);
-      setFavoritePickerVisible(false);
-      Alert.alert('Başarılı', `${friend.name} favorilere başarıyla eklendi.`);
-    } catch (error) {
-      Alert.alert('Hata', 'Favori eklenemedi.');
-    }
-  };
-
-  const confirmRemoveFavorite = (favorite) => {
-    Alert.alert(
-      'Favoriden kaldır',
-      `${favorite.name} kullanıcısını silmek istediğinizden emin misiniz?`,
-      [
-        { text: 'İptal', style: 'cancel' },
-        {
-          text: 'Evet',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await persistFavorites(favorites.filter((item) => item.id !== favorite.id));
-              Alert.alert('Başarılı', `${favorite.name} kullanıcısı başarıyla favorilerden kaldırıldı.`);
-            } catch (error) {
-              Alert.alert('Hata', 'Favori kaldırılamadı.');
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const addFrequentUser = async (friend) => {
-    const displayName = friend.name || friend.username || 'Kullanıcı';
-
-    if (frequentUsers.some((frequentUser) => frequentUser.id === friend.id)) {
-      Alert.alert('Zaten sık kullanılanlarda', `${displayName} zaten sık kullanılanlarda.`);
-      return;
-    }
-
-    try {
-      await persistFrequentUsers([...frequentUsers, friend]);
-      setFrequentPickerVisible(false);
-      Alert.alert('Başarılı', `${displayName} sık kullanılanlara başarıyla eklendi.`);
-    } catch (error) {
-      Alert.alert('Hata', 'Sık kullanılan kişi eklenemedi.');
-    }
-  };
-
-  const openComingSoon = (title) => {
-    setMainMenuVisible(false);
-    Alert.alert(title, 'Bu bölüm yakında aktif olacak.');
-  };
-
-  const inviteFriends = async () => {
-    setMainMenuVisible(false);
-    try {
-      await Share.share({
-        message: 'Split ile grup harcamalarını kolayca takip edelim.',
-      });
-    } catch (error) {
-      Alert.alert('Hata', 'Davet paylaşımı açılamadı.');
-    }
-  };
-
   const confirmLogout = () => {
-    setMainMenuVisible(false);
-    Alert.alert(
-      'Çıkış yap',
-      'Hesabından çıkış yapmak istiyor musun?',
-      [
-        { text: 'İptal', style: 'cancel' },
-        {
-          text: 'Çıkış Yap',
-          style: 'destructive',
-          onPress: logout,
-        },
-      ]
-    );
+    setMenuVisible(false);
+    Alert.alert('Çıkış yap', 'Hesabından çıkış yapmak istiyor musun?', [
+      { text: 'İptal', style: 'cancel' },
+      { text: 'Çıkış yap', style: 'destructive', onPress: logout },
+    ]);
   };
 
-  const mainMenuItems = [
-    {
-      label: 'Ayarlar ve gizlilik',
-      icon: 'settings',
-      onPress: () => {
-        setMainMenuVisible(false);
-        const rootNavigation = navigation.getParent() ?? navigation;
-        rootNavigation.navigate('Settings');
-      },
-    },
-    { label: 'Davet et', icon: 'send', onPress: inviteFriends },
-    { label: 'Yardım merkezi', icon: 'help-circle', onPress: () => openComingSoon('Yardım merkezi') },
-    { label: 'Hakkımızda', icon: 'info', onPress: () => openComingSoon('Hakkımızda') },
-    { label: 'Geri bildirim gönder', icon: 'message-square', onPress: () => openComingSoon('Geri bildirim gönder') },
+  const menuItems = [
+    { label: 'Profilim', icon: 'user', onPress: closeMenuAnd(() => rootNavigation.navigate('Account')) },
+    { label: 'Arkadaşlar', icon: 'users', onPress: closeMenuAnd(openFriendCenter) },
+    { label: 'Borç özeti', icon: 'wallet', onPress: closeMenuAnd(openBalances) },
+    { label: 'Ayarlar ve gizlilik', icon: 'settings', onPress: closeMenuAnd(() => rootNavigation.navigate('Settings')) },
+    { label: 'Arkadaşlarını davet et', icon: 'send', onPress: closeMenuAnd(inviteFriends) },
   ];
 
-  return (
-    <View style={localStyles.container}>
-      {/* Header */}
-      <View style={[localStyles.header, { paddingTop: insets.top }]}>
-        <TouchableOpacity style={localStyles.headerBtn} onPress={() => setMainMenuVisible(true)}>
-          <Feather name="menu" size={24} color={theme.text} />
-        </TouchableOpacity>
-        <View style={localStyles.headerRight}>
-          <TouchableOpacity 
-  style={localStyles.friendBtn} 
-  onPress={openFriendCenter}
->
-  <View style={localStyles.friendIconContainer}>
-    <Feather name="user" size={18} color={theme.text} />
-    <View style={localStyles.friendPlus}>
-      <Feather name="plus" size={8} color="#fff" />
-    </View>
-    {friendRequests.length > 0 && (
-      <View style={localStyles.friendRequestBadge}>
-        <Text style={localStyles.friendRequestBadgeText}>
-          {friendRequests.length > 9 ? '9+' : friendRequests.length}
-        </Text>
-      </View>
-    )}
-  </View>
+  // ── Satırlar ──────────────────────────────────────────────────
+  const renderPerson = (person, index, list) => {
+    const iOwe = person.amount < 0;
+    const groupText = person.groups?.length === 1
+      ? person.groups[0].groupName
+      : `${person.groups?.length || 0} grupta`;
 
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={localStyles.profilePic}
-            onPress={() => {
-              const rootNavigation = navigation.getParent() ?? navigation;
-              rootNavigation.navigate('Account');
-            }}
-          >
-            <Avatar avatarKey={user?.avatarKey} size={36} />
-            <View style={localStyles.profileDot} />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      <View style={localStyles.dashboardContent}>
-        {/* 1. Receivables & Payables */}
-        <ReceivablesCard
-          totals={balanceSummary?.totals}
-          pendingToConfirm={balanceSummary?.pendingToConfirm || 0}
-          onPress={() => {
-            const rootNavigation = navigation.getParent() ?? navigation;
-            rootNavigation.navigate('Balances');
-          }}
-        />
-
-        {/* 2. 2x2 Grid: Favorites, Add Expense, My Groups, Frequent Users */}
-        <View style={localStyles.gridContainer}>
-          <View style={localStyles.gridRow}>
-            <FavoritesCard
-              favorites={favorites}
-              onMenu={() => setFavoritesMenuVisible(true)}
-              onItemPress={handleFavoritePress}
-            />
-            <AddExpenseCard onPress={handleAddExpense} />
-          </View>
-          <View style={localStyles.gridRow}>
-            <MyGroupsCard
-              groups={groups}
-              onGroupPress={(g) => {
-                if (groups.length > 0 && g.id) {
-                  openGroupDetail(g.id, g.name);
-                }
-              }}
-              onMenu={() => navigation.navigate('Groups')}
-            />
-            <FrequentUsersCard
-              users={frequentUsers}
-              onMenu={openFrequentUserPicker}
-              onUserPress={(user) => {
-                // Navigate to user profile or transfer screen
-                navigation.navigate('Transfer');
-              }}
-            />
-          </View>
-        </View>
-      </View>
-
-      <Modal
-        visible={mainMenuVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMainMenuVisible(false)}
+    return (
+      <TouchableOpacity
+        key={`${person.userId}-${person.currency}`}
+        style={[styles.row, index === list.length - 1 && styles.rowLast]}
+        activeOpacity={0.75}
+        onPress={() => openPerson(person)}
       >
-        <View style={localStyles.drawerOverlay}>
-          <TouchableOpacity
-            style={localStyles.drawerBackdrop}
-            activeOpacity={1}
-            onPress={() => setMainMenuVisible(false)}
+        <Avatar avatarKey={person.avatarKey} size={40} />
+        <View style={styles.rowInfo}>
+          <Text style={styles.rowTitle} numberOfLines={1}>{person.name}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>
+            {iOwe ? 'Ona borçlusun' : 'Sana borçlu'} · {groupText}
+          </Text>
+        </View>
+        <Text style={[styles.rowAmount, iOwe ? styles.negative : styles.positive]}>
+          {formatMoney(Math.abs(person.amount), person.currency)}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderGroup = (group, index, list) => {
+    const iconOption = getGroupIconOption(group);
+    const photoUri = getGroupPhotoUri(group);
+    const balance = Number(groupBalances[group.id]?.balance || 0);
+    const memberCount = group.memberCount ?? group.members?.length ?? 0;
+
+    return (
+      <TouchableOpacity
+        key={group.id}
+        style={[styles.row, index === list.length - 1 && styles.rowLast]}
+        activeOpacity={0.75}
+        onPress={() => openGroup(group)}
+      >
+        <View style={[styles.groupIcon, { backgroundColor: iconOption.color + '22', borderColor: iconOption.color + '55' }]}>
+          {photoUri
+            ? <Image source={{ uri: photoUri }} style={styles.groupPhoto} />
+            : <Feather name={iconOption.icon} size={18} color={iconOption.color} />}
+        </View>
+        <View style={styles.rowInfo}>
+          <Text style={styles.rowTitle} numberOfLines={1}>{group.name}</Text>
+          <Text style={styles.rowSub} numberOfLines={1}>
+            {memberCount} üye{group.isExpired ? ' · Süresi doldu' : ''}
+          </Text>
+        </View>
+        <Text style={[
+          styles.rowAmount,
+          balance > 0 ? styles.positive : balance < 0 ? styles.negative : styles.neutral,
+        ]}>
+          {balance === 0 ? 'Ödeşildi' : formatMoney(balance, group.currency, { signed: true })}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderFriendRow = (key, name, username, avatarKey, trailing) => (
+    <View key={key} style={styles.friendRow}>
+      <Avatar avatarKey={avatarKey} size={38} />
+      <View style={styles.rowInfo}>
+        <Text style={styles.rowTitle} numberOfLines={1}>{name || username}</Text>
+        <Text style={styles.rowSub}>@{username}</Text>
+      </View>
+      {trailing}
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* Üst bar */}
+      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+        <TouchableOpacity style={styles.headerButton} onPress={() => setMenuVisible(true)}>
+          <Feather name="menu" size={22} color={theme.text} />
+        </TouchableOpacity>
+        <View style={styles.headerCopy}>
+          <Text style={styles.greeting}>{greetingFor()}</Text>
+          <Text style={styles.headerName} numberOfLines={1}>{firstName || 'Hoş geldin'}</Text>
+        </View>
+        <TouchableOpacity style={styles.headerButton} onPress={openFriendCenter}>
+          <Feather name="user-plus" size={20} color={theme.text} />
+          {friendRequests.length > 0 && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{friendRequests.length > 9 ? '9+' : friendRequests.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => rootNavigation.navigate('Account')}>
+          <Avatar avatarKey={user?.avatarKey} size={40} />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => { setRefreshing(true); loadDashboard(); fetchFriendRequests(); }}
+            tintColor={theme.accent}
           />
-          <View style={[localStyles.drawerPanel, { paddingTop: insets.top + 14 }]}>
-            <View style={localStyles.drawerHeader}>
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        <NetBalanceCard totals={summary?.totals} loading={loading && !summary} onPress={openBalances} />
+
+        {summary?.pendingToConfirm > 0 && (
+          <TouchableOpacity style={styles.pendingBanner} activeOpacity={0.8} onPress={openBalances}>
+            <Feather name="clock" size={16} color={theme.amber} />
+            <Text style={styles.pendingText}>
+              {summary.pendingToConfirm} ödeme senin onayını bekliyor
+            </Text>
+            <Feather name="chevron-right" size={16} color={theme.amber} />
+          </TouchableOpacity>
+        )}
+
+        <View style={styles.actions}>
+          <TouchableOpacity style={[styles.action, styles.actionPrimary]} activeOpacity={0.85} onPress={openAddExpense}>
+            <Feather name="plus" size={18} color={theme.onAccent} />
+            <Text style={[styles.actionText, styles.actionTextPrimary]}>Harcama ekle</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.action} activeOpacity={0.85} onPress={openGroups}>
+            <Feather name="users" size={18} color={theme.accent} />
+            <Text style={styles.actionText}>Gruplarım</Text>
+          </TouchableOpacity>
+        </View>
+
+        <SectionHeader
+          title="Kime ne borçlusun"
+          actionLabel={people.length > 0 ? 'Tümünü gör' : null}
+          onAction={openBalances}
+        />
+        <View style={styles.card}>
+          {loading && !summary ? (
+            <ActivityIndicator color={theme.accent} style={styles.cardLoader} />
+          ) : people.length === 0 ? (
+            <View style={styles.empty}>
+              <Feather name="check-circle" size={22} color={theme.accent} />
+              <Text style={styles.emptyTitle}>Herkesle ödeştin</Text>
+              <Text style={styles.emptySub}>Kimseye borcun yok, kimsenin de sana borcu yok.</Text>
+            </View>
+          ) : (
+            people.slice(0, PREVIEW_LIMIT).map(renderPerson)
+          )}
+        </View>
+
+        <SectionHeader
+          title="Gruplarım"
+          actionLabel={groups.length > 0 ? 'Tümü' : null}
+          onAction={openGroups}
+        />
+        <View style={styles.card}>
+          {loading && groups.length === 0 ? (
+            <ActivityIndicator color={theme.accent} style={styles.cardLoader} />
+          ) : groups.length === 0 ? (
+            <View style={styles.empty}>
+              <Feather name="users" size={22} color={theme.textSub} />
+              <Text style={styles.emptyTitle}>Henüz grubun yok</Text>
+              <Text style={styles.emptySub}>Bir grup oluşturup arkadaşlarını ekleyerek başla.</Text>
+              <TouchableOpacity style={styles.emptyButton} onPress={openGroups}>
+                <Text style={styles.emptyButtonText}>Grup oluştur</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            sortedGroups.slice(0, PREVIEW_LIMIT).map(renderGroup)
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Menü */}
+      <Modal visible={menuVisible} transparent animationType="fade" onRequestClose={() => setMenuVisible(false)}>
+        <View style={styles.drawerOverlay}>
+          <TouchableOpacity style={styles.drawerBackdrop} activeOpacity={1} onPress={() => setMenuVisible(false)} />
+          <View style={[styles.drawer, { paddingTop: insets.top + space.lg }]}>
+            <View style={styles.drawerHeader}>
               <View>
-                <Text style={localStyles.drawerEyebrow}>SPLIT</Text>
-                <Text style={localStyles.drawerTitle}>Menü</Text>
+                <Text style={styles.drawerEyebrow}>TRIPSPLITTER</Text>
+                <Text style={styles.drawerTitle}>Menü</Text>
               </View>
-              <TouchableOpacity
-                style={localStyles.drawerClose}
-                onPress={() => setMainMenuVisible(false)}
-              >
+              <TouchableOpacity style={styles.headerButton} onPress={() => setMenuVisible(false)}>
                 <Feather name="x" size={20} color={theme.text} />
               </TouchableOpacity>
             </View>
 
-            <View style={localStyles.drawerUserCard}>
-              <View style={localStyles.drawerAvatar}>
-                <Text style={localStyles.drawerAvatarText}>{profileInitial}</Text>
-              </View>
-              <View style={localStyles.drawerUserInfo}>
-                <Text style={localStyles.drawerUserName} numberOfLines={1}>
-                  {user?.name || user?.username || 'Profilim'}
-                </Text>
-                <Text style={localStyles.drawerUserMail} numberOfLines={1}>
-                  {user?.email || 'Hesap bilgileri'}
-                </Text>
+            <View style={styles.drawerUser}>
+              <Avatar avatarKey={user?.avatarKey} size={44} />
+              <View style={styles.rowInfo}>
+                <Text style={styles.rowTitle} numberOfLines={1}>{user?.name || user?.username}</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>{user?.email}</Text>
               </View>
             </View>
 
-            <ScrollView
-              style={localStyles.drawerList}
-              contentContainerStyle={localStyles.drawerListContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {mainMenuItems.map((item) => (
-                <TouchableOpacity
-                  key={item.label}
-                  style={localStyles.drawerItem}
-                  activeOpacity={0.78}
-                  onPress={item.onPress}
-                >
-                  <Feather name={item.icon} size={20} color="#fff" style={localStyles.drawerItemIcon} />
-                  <Text style={localStyles.drawerItemText}>{item.label}</Text>
+            <ScrollView contentContainerStyle={styles.drawerList} showsVerticalScrollIndicator={false}>
+              {menuItems.map(item => (
+                <TouchableOpacity key={item.label} style={styles.drawerItem} activeOpacity={0.78} onPress={item.onPress}>
+                  <Feather name={item.icon} size={20} color={theme.text} />
+                  <Text style={styles.drawerItemText}>{item.label}</Text>
                   <Feather name="chevron-right" size={18} color={theme.textDim} />
                 </TouchableOpacity>
               ))}
-
-              <TouchableOpacity
-                style={[localStyles.drawerItem, localStyles.drawerLogout]}
-                activeOpacity={0.78}
-                onPress={confirmLogout}
-              >
-                <Feather name="log-out" size={20} color="#fff" style={localStyles.drawerItemIcon} />
-                <Text style={[localStyles.drawerItemText, localStyles.drawerLogoutText]}>
-                  Çıkış yap
-                </Text>
+              <TouchableOpacity style={[styles.drawerItem, styles.drawerLogout]} activeOpacity={0.78} onPress={confirmLogout}>
+                <Feather name="log-out" size={20} color={theme.red} />
+                <Text style={[styles.drawerItemText, styles.negative]}>Çıkış yap</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
       </Modal>
 
-      <Modal
-        visible={friendCenterVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFriendCenterVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={[localStyles.favoriteMenu, localStyles.friendCenterMenu]}>
-            <View style={localStyles.favoriteModalHeader}>
+      {/* Arkadaş merkezi */}
+      <Modal visible={friendCenterVisible} transparent animationType="fade" onRequestClose={() => setFriendCenterVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modal}>
+            <View style={styles.modalHeader}>
               <View>
-                <Text style={[localStyles.favoriteModalTitle, localStyles.friendCenterTitle]}>Arkadaş merkezi</Text>
-                <Text style={[localStyles.favoriteMenuSub, localStyles.friendCenterSub]}>Arkadaşlarını ve isteklerini yönet</Text>
+                <Text style={styles.modalTitle}>Arkadaşlar</Text>
+                <Text style={styles.modalSub}>Arkadaşlarını ve isteklerini yönet</Text>
               </View>
               <TouchableOpacity onPress={() => setFriendCenterVisible(false)}>
-                <Feather name="x" size={20} color="#fff" />
+                <Feather name="x" size={20} color={theme.text} />
               </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              style={[localStyles.favoriteMenuAction, localStyles.friendCenterAction]}
-              onPress={goToAddFriend}
-            >
-              <Feather name="user-plus" size={18} color="#ffffff" />
-              <Text style={[localStyles.favoriteMenuText, localStyles.friendCenterActionText]}>Arkadaş ekle</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[localStyles.favoriteMenuAction, localStyles.friendCenterAction]}
-              onPress={openFriendRequests}
-            >
-              <View style={localStyles.friendCenterIconWrap}>
-                <Feather name="inbox" size={18} color="#ffffff" />
-                {friendRequests.length > 0 && (
-                  <View style={localStyles.friendCenterBadge}>
-                    <Text style={localStyles.friendCenterBadgeText}>
-                      {friendRequests.length > 9 ? '9+' : friendRequests.length}
-                    </Text>
+            {[
+              { label: 'Arkadaş ekle', icon: 'user-plus', onPress: () => { setFriendCenterVisible(false); rootNavigation.navigate('AddFriend'); } },
+              { label: 'Gelen istekler', icon: 'inbox', count: friendRequests.length, onPress: () => { setFriendCenterVisible(false); setFriendRequestsVisible(true); } },
+              { label: 'Arkadaş listem', icon: 'users', onPress: () => { setFriendCenterVisible(false); setFriendsListVisible(true); } },
+            ].map(item => (
+              <TouchableOpacity key={item.label} style={styles.modalAction} onPress={item.onPress}>
+                <Feather name={item.icon} size={18} color={theme.accent} />
+                <Text style={styles.modalActionText}>{item.label}</Text>
+                {item.count > 0 && (
+                  <View style={styles.inlineBadge}>
+                    <Text style={styles.badgeText}>{item.count > 9 ? '9+' : item.count}</Text>
                   </View>
                 )}
-              </View>
-              <Text style={[localStyles.favoriteMenuText, localStyles.friendCenterActionText]}>Gelen istekler</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[localStyles.favoriteMenuAction, localStyles.friendCenterAction]}
-              onPress={openFriendsList}
-            >
-              <Feather name="users" size={18} color="#ffffff" />
-              <Text style={[localStyles.favoriteMenuText, localStyles.friendCenterActionText]}>Arkadaş listem</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={localStyles.favoriteMenuCancel}
-              onPress={() => setFriendCenterVisible(false)}
-            >
-              <Text style={[localStyles.favoriteMenuCancelText, localStyles.friendCenterCancelText]}>Kapat</Text>
-            </TouchableOpacity>
+                <Feather name="chevron-right" size={16} color={theme.textDim} />
+              </TouchableOpacity>
+            ))}
           </View>
         </View>
       </Modal>
 
-      <Modal
-        visible={friendRequestsVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFriendRequestsVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteListModal}>
-            <View style={localStyles.favoriteModalHeader}>
-              <Text style={localStyles.favoriteModalTitle}>Gelen istekler</Text>
+      {/* Gelen istekler */}
+      <Modal visible={friendRequestsVisible} transparent animationType="fade" onRequestClose={() => setFriendRequestsVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Gelen istekler</Text>
               <TouchableOpacity onPress={() => setFriendRequestsVisible(false)}>
                 <Feather name="x" size={20} color={theme.text} />
               </TouchableOpacity>
             </View>
             {friendRequests.length === 0 ? (
-              <View style={localStyles.favoriteModalState}>
-                <Feather name="inbox" size={24} color={theme.textDim} />
-                <Text style={localStyles.favoriteModalStateText}>Bekleyen arkadaşlık isteği yok</Text>
+              <View style={styles.empty}>
+                <Feather name="inbox" size={22} color={theme.textDim} />
+                <Text style={styles.emptySub}>Bekleyen arkadaşlık isteği yok</Text>
               </View>
             ) : (
-              <ScrollView style={localStyles.favoriteModalScroll}>
-                {friendRequests.map((request) => (
-                  <View key={request.id} style={localStyles.friendRequestRow}>
-                    <View style={localStyles.favoriteUserAvatar}>
-                      <Text style={localStyles.favoriteUserAvatarText}>
-                        {(request.requesterName || request.requesterUsername || '?').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={localStyles.favoriteUserInfo}>
-                      <Text style={localStyles.favoriteUserName}>{request.requesterName || request.requesterUsername}</Text>
-                      <Text style={localStyles.favoriteUserUsername}>@{request.requesterUsername}</Text>
-                    </View>
-                    <View style={localStyles.friendRequestActions}>
-                      <TouchableOpacity
-                        style={localStyles.friendRejectButton}
-                        activeOpacity={0.78}
-                        onPress={() => respondToFriendRequest(request.id, 'reject')}
-                      >
-                        <Feather name="x" size={15} color="#fff" />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={localStyles.friendAcceptButton}
-                        activeOpacity={0.78}
-                        onPress={() => respondToFriendRequest(request.id, 'accept')}
-                      >
-                        <Feather name="check" size={15} color="#07110d" />
-                      </TouchableOpacity>
-                    </View>
+              <ScrollView style={styles.modalScroll}>
+                {friendRequests.map(request => renderFriendRow(
+                  request.id,
+                  request.requesterName,
+                  request.requesterUsername,
+                  request.requesterAvatarKey,
+                  <View style={styles.requestActions}>
+                    <TouchableOpacity style={styles.rejectButton} onPress={() => respondToFriendRequest(request.id, 'reject')}>
+                      <Feather name="x" size={15} color={theme.text} />
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.acceptButton} onPress={() => respondToFriendRequest(request.id, 'accept')}>
+                      <Feather name="check" size={15} color={theme.onAccent} />
+                    </TouchableOpacity>
                   </View>
                 ))}
               </ScrollView>
@@ -853,236 +530,26 @@ export default function DashboardScreen({ navigation }) {
         </View>
       </Modal>
 
-      <Modal
-        visible={friendsListVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFriendsListVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteListModal}>
-            <View style={localStyles.favoriteModalHeader}>
-              <Text style={localStyles.favoriteModalTitle}>Arkadaş listem</Text>
+      {/* Arkadaş listesi */}
+      <Modal visible={friendsListVisible} transparent animationType="fade" onRequestClose={() => setFriendsListVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Arkadaş listem</Text>
               <TouchableOpacity onPress={() => setFriendsListVisible(false)}>
                 <Feather name="x" size={20} color={theme.text} />
               </TouchableOpacity>
             </View>
-            {friends.length === 0 ? (
-              <View style={localStyles.favoriteModalState}>
-                <Feather name="users" size={24} color={theme.textDim} />
-                <Text style={localStyles.favoriteModalStateText}>Henüz arkadaş yok</Text>
-              </View>
-            ) : (
-              <ScrollView style={localStyles.favoriteModalScroll}>
-                {friends.map((friend) => (
-                  <View key={friend.id} style={localStyles.favoriteUserRow}>
-                    <View style={localStyles.favoriteUserAvatar}>
-                      <Text style={localStyles.favoriteUserAvatarText}>
-                        {(friend.name || friend.username || '?').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={localStyles.favoriteUserInfo}>
-                      <Text style={localStyles.favoriteUserName}>{friend.name || friend.username}</Text>
-                      <Text style={localStyles.favoriteUserUsername}>@{friend.username}</Text>
-                    </View>
-                    <Feather name="check-circle" size={18} color={theme.accent} />
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={favoritesMenuVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFavoritesMenuVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteMenu}>
-            <Text style={localStyles.favoriteModalTitle}>Favoriler</Text>
-            <Text style={localStyles.favoriteMenuSub}>Favori kişilerini yönet</Text>
-            <TouchableOpacity
-              style={[localStyles.favoriteMenuAction, localStyles.favoriteMenuActionAdd]}
-              onPress={openFavoriteAdd}
-            >
-              <Feather name="star" size={18} color={theme.accent} />
-              <Text style={localStyles.favoriteMenuText}>Favori ekle</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[localStyles.favoriteMenuAction, localStyles.favoriteMenuActionDelete]}
-              onPress={openFavoriteDelete}
-            >
-              <Feather name="trash-2" size={18} color={theme.red} />
-              <Text style={localStyles.favoriteMenuText}>Favori sil</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={localStyles.favoriteMenuCancel}
-              onPress={() => setFavoritesMenuVisible(false)}
-            >
-              <Text style={localStyles.favoriteMenuCancelText}>Kapat</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={favoritePickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFavoritePickerVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteListModal}>
-            <View style={localStyles.favoriteModalHeader}>
-              <Text style={localStyles.favoriteModalTitle}>Favori ekle</Text>
-              <TouchableOpacity onPress={() => setFavoritePickerVisible(false)}>
-                <Feather name="x" size={20} color={theme.text} />
-              </TouchableOpacity>
-            </View>
             {friendsLoading ? (
-              <View style={localStyles.favoriteModalState}>
-                <ActivityIndicator color={theme.accent} />
-                <Text style={localStyles.favoriteModalStateText}>Arkadaşlar yükleniyor...</Text>
-              </View>
+              <ActivityIndicator color={theme.accent} style={styles.cardLoader} />
             ) : friends.length === 0 ? (
-              <View style={localStyles.favoriteModalState}>
-                <Feather name="users" size={24} color={theme.textDim} />
-                <Text style={localStyles.favoriteModalStateText}>Henüz arkadaş yok</Text>
+              <View style={styles.empty}>
+                <Feather name="users" size={22} color={theme.textDim} />
+                <Text style={styles.emptySub}>Henüz arkadaşın yok</Text>
               </View>
             ) : (
-              <ScrollView style={localStyles.favoriteModalScroll}>
-                {friends.map((friend) => {
-                  const isFavorite = favorites.some((favorite) => favorite.id === friend.id);
-                  return (
-                    <TouchableOpacity
-                      key={friend.id}
-                      style={localStyles.favoriteUserRow}
-                      activeOpacity={0.78}
-                      disabled={isFavorite}
-                      onPress={() => addFavorite(friend)}
-                    >
-                      <View style={localStyles.favoriteUserAvatar}>
-                        <Text style={localStyles.favoriteUserAvatarText}>
-                          {(friend.name || friend.username || '?').charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View style={localStyles.favoriteUserInfo}>
-                        <Text style={localStyles.favoriteUserName}>{friend.name}</Text>
-                        <Text style={localStyles.favoriteUserUsername}>@{friend.username}</Text>
-                      </View>
-                      <View style={[localStyles.favoriteUserAddBadge, isFavorite && localStyles.favoriteUserAddedBadge]}>
-                        <Feather name={isFavorite ? 'check' : 'plus'} size={15} color={isFavorite ? theme.textSub : '#07110d'} />
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={favoriteDeleteVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFavoriteDeleteVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteListModal}>
-            <View style={localStyles.favoriteModalHeader}>
-              <Text style={localStyles.favoriteModalTitle}>Favori sil</Text>
-              <TouchableOpacity onPress={() => setFavoriteDeleteVisible(false)}>
-                <Feather name="x" size={20} color={theme.text} />
-              </TouchableOpacity>
-            </View>
-            {favorites.length === 0 ? (
-              <View style={localStyles.favoriteModalState}>
-                <Feather name="star" size={24} color={theme.textDim} />
-                <Text style={localStyles.favoriteModalStateText}>Favori listen boş</Text>
-              </View>
-            ) : (
-              <ScrollView style={localStyles.favoriteModalScroll}>
-                {favorites.map((favorite) => (
-                  <View key={favorite.id} style={localStyles.favoriteUserRow}>
-                    <View style={localStyles.favoriteUserAvatar}>
-                      <Text style={localStyles.favoriteUserAvatarText}>
-                        {(favorite.name || favorite.username || '?').charAt(0).toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={localStyles.favoriteUserInfo}>
-                      <Text style={localStyles.favoriteUserName}>{favorite.name}</Text>
-                      <Text style={localStyles.favoriteUserUsername}>@{favorite.username}</Text>
-                    </View>
-                    <TouchableOpacity
-                      style={localStyles.favoriteDeleteButton}
-                      activeOpacity={0.78}
-                      onPress={() => confirmRemoveFavorite(favorite)}
-                    >
-                      <Feather name="trash-2" size={16} color="#fff" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={frequentPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFrequentPickerVisible(false)}
-      >
-        <View style={localStyles.modalBackdrop}>
-          <View style={localStyles.favoriteListModal}>
-            <View style={localStyles.favoriteModalHeader}>
-              <Text style={localStyles.favoriteModalTitle}>Sık kullanılan ekle</Text>
-              <TouchableOpacity onPress={() => setFrequentPickerVisible(false)}>
-                <Feather name="x" size={20} color={theme.text} />
-              </TouchableOpacity>
-            </View>
-            {friendsLoading ? (
-              <View style={localStyles.favoriteModalState}>
-                <ActivityIndicator color={theme.accent} />
-                <Text style={localStyles.favoriteModalStateText}>Arkadaşlar yükleniyor...</Text>
-              </View>
-            ) : friends.length === 0 ? (
-              <View style={localStyles.favoriteModalState}>
-                <Feather name="users" size={24} color={theme.textDim} />
-                <Text style={localStyles.favoriteModalStateText}>Henüz arkadaş yok</Text>
-              </View>
-            ) : (
-              <ScrollView style={localStyles.favoriteModalScroll}>
-                {friends.map((friend) => {
-                  const isFrequentUser = frequentUsers.some((frequentUser) => frequentUser.id === friend.id);
-                  return (
-                    <TouchableOpacity
-                      key={friend.id}
-                      style={localStyles.favoriteUserRow}
-                      activeOpacity={0.78}
-                      disabled={isFrequentUser}
-                      onPress={() => addFrequentUser(friend)}
-                    >
-                      <View style={localStyles.favoriteUserAvatar}>
-                        <Text style={localStyles.favoriteUserAvatarText}>
-                          {(friend.name || friend.username || '?').charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View style={localStyles.favoriteUserInfo}>
-                        <Text style={localStyles.favoriteUserName}>{friend.name || friend.username}</Text>
-                        <Text style={localStyles.favoriteUserUsername}>@{friend.username}</Text>
-                      </View>
-                      <View style={[localStyles.favoriteUserAddBadge, isFrequentUser && localStyles.favoriteUserAddedBadge]}>
-                        <Feather name={isFrequentUser ? 'check' : 'zap'} size={15} color={isFrequentUser ? theme.textSub : '#07110d'} />
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
+              <ScrollView style={styles.modalScroll}>
+                {friends.map(friend => renderFriendRow(friend.id, friend.name, friend.username, friend.avatarKey, null))}
               </ScrollView>
             )}
           </View>
@@ -1092,765 +559,274 @@ export default function DashboardScreen({ navigation }) {
   );
 }
 
-const localStyles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.bg,
-    position: 'relative',
-  },
-    header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 4,
-    backgroundColor: theme.bg,
-  },
-  headerBtn: { padding: 8 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  friendBtn: {
-    padding: 8,
-    position: 'relative',
-  },
-  friendIconContainer: {
-    position: 'relative',
-    width: 24,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  friendPlus: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: theme.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  friendRequestBadge: {
-    position: 'absolute',
-    top: -8,
-    right: -10,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#d7263d',
-    borderWidth: 2,
-    borderColor: theme.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  friendRequestBadgeText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '900',
-    lineHeight: 11,
-  },
-  profilePic: { position: 'relative' },
-  profilePicInner: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: theme.card,
-    borderWidth: 2,
-    borderColor: theme.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profilePicText: { color: theme.text, fontWeight: '700', fontSize: 14 },
-  profileDot: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: theme.accent,
-    borderWidth: 2,
-    borderColor: theme.bg,
-  },
-  dashboardContent: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    paddingTop: 4,
-  },
-  drawerOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.56)',
-    flexDirection: 'row',
-  },
-  drawerBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  drawerPanel: {
-    width: Math.min(width * 0.84, 340),
-    height: '100%',
-    backgroundColor: '#111111',
-    borderRightWidth: 1,
-    borderRightColor: '#2a2a2a',
-    paddingHorizontal: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 10, height: 0 },
-    shadowOpacity: 0.3,
-    shadowRadius: 18,
-    elevation: 16,
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  drawerEyebrow: {
-    color: theme.accent,
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1.4,
-  },
-  drawerTitle: {
-    color: theme.text,
-    fontSize: 26,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  drawerClose: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  drawerUserCard: {
-    minHeight: 74,
-    borderRadius: 18,
-    backgroundColor: '#171717',
-    borderWidth: 1,
-    borderColor: '#303030',
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    marginBottom: 14,
-  },
-  drawerAvatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: theme.accent + '22',
-    borderWidth: 1,
-    borderColor: theme.accent + '66',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  drawerAvatarText: {
-    color: theme.accent,
-    fontSize: 17,
-    fontWeight: '900',
-  },
-  drawerUserInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  drawerUserName: {
-    color: theme.text,
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  drawerUserMail: {
-    color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 3,
-  },
-  drawerList: {
-    flex: 1,
-  },
-  drawerListContent: {
-    paddingBottom: 22,
-    paddingTop: 2,
-  },
-  drawerItem: {
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 7,
-  },
-  drawerItemIcon: {
-    width: 28,
-    marginRight: 14,
-  },
-  drawerItemText: {
-    flex: 1,
-    color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  drawerLogout: {
-    marginTop: 10,
-  },
-  drawerLogoutText: {
-    color: '#ff6b7c',
-  },
-  gridContainer: {
-    flex: 1,
-    gap: 12,
-  },
-  gridRow: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 12,
-  },
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: theme.bg },
 
-  // Receivables
-  receivablesWrapper: {
-    marginBottom: 16,
-  },
-  receivablesCard: {
-    minHeight: 164,
-    borderRadius: 16,
-    overflow: 'hidden',
-    position: 'relative',
-    backgroundColor: '#06120d',
-  },
-  receivablesBackgroundImage: {
-    borderRadius: 16,
-    resizeMode: 'cover',
-  },
-  receivablesOverlay: {
-    flex: 1,
-    minHeight: 164,
-    borderRadius: 16,
-    backgroundColor: 'rgba(1, 8, 5, 0.22)',
-  },
-  receivablesContent: {
-    flex: 1,
-    flexDirection: 'row',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    position: 'relative',
-    zIndex: 2,
-  },
-  receivablesLeft: {
-    flex: 0.58,
-    justifyContent: 'space-between',
-    minWidth: 0,
-  },
-  receivablesRight: {
-    flex: 0.42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  balancesColumn: {
-    flexDirection: 'column',
-    gap: 8,
-  },
-  receivablesHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  cardLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.8)',
-    letterSpacing: 1.2,
-  },
-  cardLabelDark: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: theme.textSub,
-    letterSpacing: 1.2,
-  },
-  balanceLabel: { fontSize: 13, color: 'rgba(255,255,255,0.9)', marginBottom: 4 },
-  balanceItemSecond: {},
-  balanceAmount: { fontSize: 21, fontWeight: '800', letterSpacing: 0 },
-  netSummary: {
-    width: '100%',
-    maxWidth: 132,
-    minHeight: 104,
-    borderRadius: 22,
-    paddingHorizontal: 12,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-  },
-  netIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  netIconPositive: {
-    backgroundColor: 'rgba(0, 193, 124, 0.95)',
-  },
-  netIconNegative: {
-    backgroundColor: 'rgba(255, 92, 135, 0.95)',
-  },
-  netSummaryHint: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 10,
-    fontWeight: '700',
-    marginTop: 4,
-    textAlign: 'center',
-  },
-  netSummaryLabel: {
-    color: 'rgba(255,255,255,0.82)',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  netSummaryValue: {
-    fontSize: 20,
-    fontWeight: '900',
-    marginTop: 5,
-  },
-  netPositive: { color: theme.accent },
-  netNegative: { color: theme.red },
-
-  // Favorites management
-  favoriteEmpty: {
-    flex: 1,
-    minHeight: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  favoriteEmptyText: {
-    color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  favoriteMenu: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 20,
-    backgroundColor: theme.card,
-    borderWidth: 1,
-    borderColor: theme.border,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.24,
-    shadowRadius: 18,
-    elevation: 8,
-  },
-  friendCenterMenu: {
-    backgroundColor: '#090a09ff',
-    borderColor: '#3e534cff',
-  },
-  friendCenterTitle: {
-    color: '#ffffff',
-  },
-  friendCenterSub: {
-    color: 'rgba(255,255,255,0.66)',
-  },
-  favoriteMenuSub: {
-    color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 4,
-    marginBottom: 6,
-  },
-  favoriteModalHeader: {
+  // Üst bar
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.md,
   },
-  favoriteModalTitle: {
-    color: theme.text,
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  favoriteMenuAction: {
-    minHeight: 52,
-    borderRadius: 15,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    marginTop: 10,
-  },
-  favoriteMenuActionAdd: {
-    backgroundColor: theme.surface,
-    borderColor: theme.border,
-  },
-  friendCenterAction: {
-    backgroundColor: '#044735a5',
-    borderColor: '#3e534cff',
-  },
-  friendCenterActionText: {
-    color: '#ffffff',
-  },
-  favoriteMenuActionDelete: {
-    backgroundColor: theme.surface,
-    borderColor: theme.border,
-  },
-  favoriteMenuText: {
-    color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  friendCenterIconWrap: {
-    position: 'relative',
-  },
-  friendCenterBadge: {
-    position: 'absolute',
-    top: -9,
-    right: -11,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 8.5,
-    backgroundColor: '#d7263d',
-    borderWidth: 2,
-    borderColor: '#006b4f',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  friendCenterBadgeText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '900',
-  },
-  favoriteMenuCancel: {
-    minHeight: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  favoriteMenuCancelText: {
-    color: theme.textSub,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  friendCenterCancelText: {
-    color: 'rgba(255,255,255,0.68)',
-  },
-  favoriteListModal: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '72%',
-    borderRadius: 22,
-    backgroundColor: theme.card,
-    borderWidth: 1,
-    borderColor: theme.border,
-    padding: 16,
-  },
-  favoriteModalScroll: {
-    maxHeight: 420,
-  },
-  favoriteModalState: {
-    minHeight: 130,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  favoriteModalStateText: {
-    color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  favoriteUserRow: {
-    minHeight: 64,
-    borderRadius: 17,
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    marginBottom: 10,
-  },
-  favoriteUserAvatar: {
+  headerButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: theme.accent + '22',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  favoriteUserAvatarText: {
-    color: theme.accent,
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  favoriteUserInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  favoriteUserName: {
-    color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  favoriteUserUsername: {
-    color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  favoriteUserAddBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: theme.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  favoriteUserAddedBadge: {
-    backgroundColor: theme.border,
-  },
-  favoriteDeleteButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#9f1d2e',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#c73548',
-  },
-  friendRequestRow: {
-    minHeight: 70,
-    borderRadius: 17,
-    backgroundColor: theme.surface,
+    borderRadius: radius.pill,
+    backgroundColor: theme.card,
     borderWidth: 1,
     borderColor: theme.border,
-    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    marginBottom: 10,
+    justifyContent: 'center',
   },
-  friendRequestActions: {
-    flexDirection: 'row',
+  headerCopy: { flex: 1, minWidth: 0, marginLeft: space.xs },
+  greeting: { color: theme.textSub, fontSize: type.sm, fontWeight: weight.regular },
+  headerName: { color: theme.text, fontSize: type.xxl, fontWeight: weight.bold },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.xs,
+    backgroundColor: theme.badge,
+    borderWidth: 2,
+    borderColor: theme.bg,
     alignItems: 'center',
-    gap: 8,
-    marginLeft: 8,
+    justifyContent: 'center',
   },
-  friendRejectButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#8f1f2f',
+  badgeText: { color: theme.white, fontSize: type.tiny, fontWeight: weight.bold },
+
+  content: { paddingHorizontal: space.lg, paddingBottom: space.xxxl },
+
+  // Net bakiye
+  hero: {
+    borderRadius: radius.xxl,
+    padding: space.xl,
     borderWidth: 1,
-    borderColor: '#c73548',
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderColor: theme.glassBorder,
   },
-  friendAcceptButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: theme.accent,
-    borderWidth: 1,
-    borderColor: '#35f8a8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  // Add Expense kartı
-  addExpenseCard: {
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-  },
-  addExpenseBody: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-  },
-
-  addExpenseCircle: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: '#136b47',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#1db97a',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-
-  // Frequent Users
-  frequentUsersCard: {},
-  loadingContainer: {
-    alignItems: 'center',
-    paddingVertical: 20,
-  },
-  loadingText: {
-    fontSize: 12,
-    color: theme.textSub,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 20,
-  },
-  emptyText: {
-    fontSize: 12,
-    color: theme.textSub,
-    marginTop: 8,
-  },
-  frequentUserRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
-  },
-  userThumb: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  userThumbText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  userInfo: {
-    flex: 1,
-  },
-  userName: {
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  heroLabel: { color: theme.textOnDark, fontSize: type.sm, fontWeight: weight.medium },
+  heroLink: { flexDirection: 'row', alignItems: 'center', gap: space.xxs },
+  heroLinkText: { color: theme.textOnDark, fontSize: type.sm, fontWeight: weight.medium },
+  heroLoader: { marginVertical: space.xl },
+  heroAmount: {
     color: theme.text,
-    fontWeight: '700',
-    fontSize: 12,
+    fontSize: type.display,
+    fontWeight: weight.bold,
+    marginTop: space.sm,
   },
-  userStats: {
+  heroHint: { color: theme.textOnDark, fontSize: type.sm, fontWeight: weight.regular, marginTop: space.xs },
+  heroPills: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
+  heroPill: {
+    flex: 1,
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 2,
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: theme.glass,
   },
-  transactionCount: {
-    fontSize: 10,
-    color: theme.textSub,
-  },
-  totalAmount: {
-    fontSize: 10,
-    color: theme.accent,
-    fontWeight: '600',
-  },
-  lastTransaction: {
-    fontSize: 9,
-    color: theme.textDim,
-    marginTop: 2,
-  },
-  userBadge: {
-    padding: 4,
-    borderRadius: 8,
-    backgroundColor: theme.accent + '22',
-  },
+  heroPillLabel: { color: theme.textOnDarkDim, fontSize: type.xs, fontWeight: weight.medium },
+  heroPillValue: { color: theme.text, fontSize: type.base, fontWeight: weight.bold, marginTop: space.xxs },
+  heroOther: { color: theme.textOnDark, fontSize: type.sm, fontWeight: weight.medium, marginTop: space.sm },
 
-  // Shared — Groups & Transactions
-  halfCard: {
-    flex: 1,
-    backgroundColor: '#141414',
-    borderRadius: 14,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: '#303030',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  groupsCard: {},
-  groupEmpty: {
-    flex: 1,
-    minHeight: 104,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    gap: 6,
-  },
-  groupEmptyTitle: {
-    color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  groupEmptySub: {
-    color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '700',
-    lineHeight: 15,
-    textAlign: 'center',
-  },
-  transactionsCard: {},
-  groupRow: {
+  pendingBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
+    gap: space.sm,
+    marginTop: space.md,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: theme.amber + '18',
+    borderWidth: 1,
+    borderColor: theme.amber + '44',
   },
-  groupThumb: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  pendingText: { flex: 1, color: theme.amber, fontSize: type.md, fontWeight: weight.medium },
+
+  // Hızlı işlemler
+  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.lg },
+  action: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    gap: space.sm,
+    borderRadius: radius.lg,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
   },
-  groupThumbText: { fontSize: 14, fontWeight: '700' },
-  groupInfo: { flex: 1 },
-  groupName: { color: theme.text, fontWeight: '700', fontSize: 12 },
-  groupMembers: { color: theme.textSub, fontSize: 11, marginTop: 2 },
-  fundRow: { marginTop: 6 },
-  fundBar: {
-    height: 4,
-    backgroundColor: theme.border,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  fundBarFill: {
-    height: '100%',
-    backgroundColor: theme.accent,
-    borderRadius: 2,
-  },
-  fundText: { fontSize: 10, color: theme.textSub, marginTop: 4 },
-  txRow: {
+  actionPrimary: { backgroundColor: theme.accent, borderColor: theme.accent },
+  actionText: { color: theme.text, fontSize: type.base, fontWeight: weight.bold },
+  actionTextPrimary: { color: theme.onAccent },
+
+  // Bölümler
+  sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 5,
-    borderBottomWidth: 1,
+    marginTop: space.xxl,
+    marginBottom: space.sm,
+  },
+  sectionTitle: { color: theme.text, fontSize: type.lg, fontWeight: weight.bold },
+  sectionAction: { color: theme.accent, fontSize: type.md, fontWeight: weight.medium },
+  card: {
+    backgroundColor: theme.card,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
+  cardLoader: { marginVertical: space.xl },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.border,
   },
-  txName: { color: theme.text, fontSize: 11 },
-  txAmount: { color: theme.text, fontSize: 11, fontWeight: '600' },
+  rowLast: { borderBottomWidth: 0 },
+  rowInfo: { flex: 1, minWidth: 0 },
+  rowTitle: { color: theme.text, fontSize: type.base, fontWeight: weight.bold },
+  rowSub: { color: theme.textSub, fontSize: type.sm, fontWeight: weight.regular, marginTop: space.xxs },
+  rowAmount: { fontSize: type.base, fontWeight: weight.bold },
+  positive: { color: theme.accent },
+  negative: { color: theme.red },
+  neutral: { color: theme.textSub },
+  groupIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  groupPhoto: { width: '100%', height: '100%' },
+  empty: { alignItems: 'center', paddingVertical: space.xl, paddingHorizontal: space.lg, gap: space.xs },
+  emptyTitle: { color: theme.text, fontSize: type.base, fontWeight: weight.bold, marginTop: space.xs },
+  emptySub: { color: theme.textSub, fontSize: type.sm, fontWeight: weight.regular, textAlign: 'center' },
+  emptyButton: {
+    marginTop: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    backgroundColor: theme.accent,
+  },
+  emptyButtonText: { color: theme.onAccent, fontSize: type.md, fontWeight: weight.bold },
+
+  // Menü
+  drawerOverlay: { flex: 1, flexDirection: 'row' },
+  drawerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: theme.overlay },
+  drawer: {
+    width: '82%',
+    maxWidth: 340,
+    backgroundColor: theme.surface,
+    borderRightWidth: 1,
+    borderRightColor: theme.border,
+    paddingHorizontal: space.lg,
+  },
+  drawerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  drawerEyebrow: { color: theme.accent, fontSize: type.xs, fontWeight: weight.bold, letterSpacing: 1.2 },
+  drawerTitle: { color: theme.text, fontSize: type.h2, fontWeight: weight.bold, marginTop: space.xxs },
+  drawerUser: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    marginTop: space.xl,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: theme.card,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  drawerList: { paddingVertical: space.lg, gap: space.xs },
+  drawerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.md,
+  },
+  drawerItemText: { flex: 1, color: theme.text, fontSize: type.base, fontWeight: weight.medium },
+  drawerLogout: { marginTop: space.lg, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: space.lg },
+
+  // Pencereler
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: theme.overlay,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.xl,
+  },
+  modal: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: '75%',
+    borderRadius: radius.xxl,
+    backgroundColor: theme.modal,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+    padding: space.xl,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: space.md,
+  },
+  modalTitle: { color: theme.text, fontSize: type.xl, fontWeight: weight.bold },
+  modalSub: { color: theme.textSub, fontSize: type.sm, fontWeight: weight.regular, marginTop: space.xxs },
+  modalScroll: { maxHeight: 420 },
+  modalAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.border,
+  },
+  modalActionText: { flex: 1, color: theme.text, fontSize: type.base, fontWeight: weight.medium },
+  inlineBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.xs,
+    backgroundColor: theme.badge,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  friendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.sm,
+  },
+  requestActions: { flexDirection: 'row', gap: space.sm },
+  rejectButton: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: theme.surface,
+    borderWidth: 1,
+    borderColor: theme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  acceptButton: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: theme.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

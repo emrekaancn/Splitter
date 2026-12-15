@@ -12,20 +12,8 @@ import { apiFetch } from '../api/client';
 import { getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
 import { DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
 import { formatMoney, parseAmount, toAmountInput } from '../utils/money';
+import { CATEGORY_GROUPS, OTHER_OPTION, formatCategoryLabel, getCategoryGroup, otherCategoryFor } from '../constants/categories';
 
-const CATEGORY_GROUPS = [
-  { key: 'transport', title: 'Ulaşım', icon: 'navigation', color: '#22d3ee', options: ['Araba', 'Taksi', 'Otobüs', 'Metro', 'Tren', 'Uçak', 'Yakıt', 'Otopark', 'Other'] },
-  { key: 'home', title: 'Home', icon: 'home', color: '#f59e0b', options: ['Kira', 'Fatura', 'Tamir', 'Mobilya', 'Temizlik', 'Aidat', 'Bahçe', 'Other'] },
-  { key: 'food', title: 'Yiyecek & İçecek', icon: 'silverware-fork-knife', iconSet: 'MaterialCommunityIcons', color: '#10b981', options: ['Yemek', 'Market', 'İçecek', 'Kahve', 'Tatlı', 'Atıştırmalık', 'Other'] },
-  { key: 'stay', title: 'Konaklama', icon: 'map-pin', color: '#818cf8', options: ['Otel', 'Airbnb', 'Hostel', 'Kamp', 'Resort', 'Other'] },
-  { key: 'fun', title: 'Eğlence', icon: 'music', color: '#ec4899', options: ['Sinema', 'Konser', 'Bar', 'Oyun', 'Spor Etkinliği', 'Müze', 'Other'] },
-  { key: 'shopping', title: 'Alışveriş', icon: 'shopping-bag', color: '#f97316', options: ['Giyim', 'Elektronik', 'Hediye', 'Kozmetik', 'Ev Eşyası', 'Aksesuar', 'Other'] },
-  { key: 'health', title: 'Sağlık', icon: 'plus', color: '#ef4444', options: ['Doktor', 'İlaç', 'Diş', 'Terapi', 'Spor Salonu', 'Sigorta', 'Other'] },
-  { key: 'education', title: 'Eğitim', icon: 'edit-3', color: '#a855f7', options: ['Kurs', 'Kitap', 'Okul', 'Online Eğitim', 'Sertifika', 'Other'] },
-  { key: 'work', title: 'İş', icon: 'briefcase', color: '#3b82f6', options: ['Ofis', 'Toplantı', 'Yazılım', 'Ekipman', 'Kargo', 'Other'] },
-  { key: 'personal', title: 'Kişisel', icon: 'user', color: '#eab308', options: ['Bakım', 'Kuaför', 'Hobi', 'Abonelik', 'Bağış', 'Other'] },
-  { key: 'finance', title: 'Finans', icon: 'credit-card', color: '#14b8a6', options: ['Banka Ücreti', 'Vergi', 'Komisyon', 'Borç', 'Yatırım', 'Other'] },
-];
 
 const CategoryGroupIcon = ({ group, size = 18, color }) => {
   const iconColor = color || group?.color || theme.accent;
@@ -80,11 +68,7 @@ const allocateCents = (totalCents, weights) => {
   return result;
 };
 
-const findCategoryGroupKey = (category) => {
-  const group = CATEGORY_GROUPS.find(item =>
-    item.options.includes(category) || category?.startsWith(`${item.title} - `));
-  return group?.key ?? null;
-};
+const findCategoryGroupKey = (category) => getCategoryGroup(category)?.key ?? null;
 
 /** Seçili katılımcılar için kişi başı payları (kuruş) ve doğrulama özetini hesaplar. */
 const computeSplitPreview = ({ amountCents, splitType, participants, values, currencyCode }) => {
@@ -261,7 +245,8 @@ export default function AddExpenseScreen({ route, navigation }) {
       const expense = await apiFetch(`/api/Split/groups/${initialGroupId}/expenses/${editingExpenseId}`);
       const type = expense.splitType || 'equal';
       setAmount(toAmountInput(expense.amount));
-      setCategory(expense.category || '');
+      // Eski İngilizce etiketler ("Home - Other") düzenlemede Türkçe karşılığına döner.
+      setCategory(formatCategoryLabel(expense.category || ''));
       setCategoryGroupKey(findCategoryGroupKey(expense.category));
       setDescription(expense.description || '');
       setPaidByUserId(expense.paidByUserId);
@@ -309,8 +294,7 @@ export default function AddExpenseScreen({ route, navigation }) {
   const memberLabel = (member) => (member.id === userId ? 'Ben' : (member.name || member.username));
 
   const selectCategory = (nextCategory) => {
-    const groupTitle = selectedCategoryGroup.title;
-    setCategory(nextCategory === 'Other' ? `${groupTitle} - Other` : nextCategory);
+    setCategory(nextCategory === OTHER_OPTION ? otherCategoryFor(selectedCategoryGroup) : nextCategory);
     setCategoryGroupKey(selectedCategoryGroup.key);
     setShowCategoryDropdown(false);
   };
@@ -325,8 +309,8 @@ export default function AddExpenseScreen({ route, navigation }) {
       return false;
     }
 
-    return option === 'Other'
-      ? category === `${selectedCategoryGroup.title} - Other`
+    return option === OTHER_OPTION
+      ? category === otherCategoryFor(selectedCategoryGroup)
       : category === option;
   };
 
@@ -410,7 +394,7 @@ export default function AddExpenseScreen({ route, navigation }) {
             activeOpacity={0.72}
             onPress={() => navigation.goBack()}
           >
-            <Feather name="arrow-left" size={25} color="#fff" />
+            <Feather name="arrow-left" size={25} color={theme.white} />
           </TouchableOpacity>
         )}
         <Text style={styles.title}>{isEditing ? 'Harcamayı Düzenle' : 'Harcama Ekle'}</Text>
@@ -622,7 +606,7 @@ export default function AddExpenseScreen({ route, navigation }) {
             disabled={saving || loadingExpense}
           >
             <LinearGradient
-              colors={['#07442aff', '#00d98a', '#00a86b']}
+              colors={theme.gradients.cta}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.button}
@@ -856,10 +840,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 20,
     paddingBottom: 32,
-    backgroundColor: '#064b35',
+    backgroundColor: theme.palette.green700,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
-    shadowColor: '#000',
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 8,
@@ -873,17 +857,17 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   title: { 
-    fontSize: 28, 
-    fontWeight: '800', 
-    color: '#fff', 
+    fontSize: theme.type.h1, 
+    fontWeight: theme.weight.bold, 
+    color: theme.white, 
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 14,
-    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: theme.type.base,
+    color: theme.textOnDark,
     textAlign: 'center',
-    fontWeight: '500',
+    fontWeight: theme.weight.regular,
   },
   form: {
     paddingHorizontal: 24,
@@ -893,8 +877,8 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   label: { 
-    fontSize: 16, 
-    fontWeight: '600', 
+    fontSize: theme.type.lg, 
+    fontWeight: theme.weight.medium, 
     color: theme.text, 
     marginBottom: 12,
     letterSpacing: 0.3,
@@ -908,21 +892,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    shadowColor: '#000',
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
     elevation: 3,
   },
   dropdownText: {
-    fontSize: 16,
+    fontSize: theme.type.lg,
     color: theme.text,
-    fontWeight: '500',
+    fontWeight: theme.weight.regular,
   },
   dropdownArrow: {
-    fontSize: 14,
+    fontSize: theme.type.base,
     color: theme.accent,
-    fontWeight: '600',
+    fontWeight: theme.weight.medium,
   },
   inputWrapper: {
     position: 'relative',
@@ -935,9 +919,9 @@ const styles = StyleSheet.create({
     paddingRight: 98,
     borderWidth: 1,
     borderColor: theme.border,
-    fontSize: 16,
-    fontWeight: '500',
-    shadowColor: '#000',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.regular,
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -962,13 +946,13 @@ const styles = StyleSheet.create({
   },
   currencyPillText: {
     color: theme.accent,
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
   },
   currencyPillCode: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   dropdownDisabled: {
     opacity: 0.6,
@@ -984,8 +968,8 @@ const styles = StyleSheet.create({
   },
   linkText: {
     color: theme.accent,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   chipRow: {
     gap: 8,
@@ -1008,13 +992,13 @@ const styles = StyleSheet.create({
   },
   chipText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     maxWidth: 140,
   },
   chipTextSelected: {
     color: theme.onAccent,
-    fontWeight: '900',
+    fontWeight: theme.weight.bold,
   },
   segment: {
     flexDirection: 'row',
@@ -1036,16 +1020,16 @@ const styles = StyleSheet.create({
   },
   segmentText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   segmentTextActive: {
     color: theme.onAccent,
   },
   splitHint: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     lineHeight: 18,
     marginTop: 8,
   },
@@ -1093,8 +1077,8 @@ const styles = StyleSheet.create({
   participantName: {
     flex: 1,
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
   },
   participantNameOff: {
     color: theme.textDim,
@@ -1112,28 +1096,28 @@ const styles = StyleSheet.create({
   valueInput: {
     flex: 1,
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     paddingVertical: 8,
     textAlign: 'right',
   },
   valueSuffix: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     marginLeft: 4,
   },
   participantShare: {
     minWidth: 84,
     textAlign: 'right',
     color: theme.accent,
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   splitSummary: {
     color: theme.accent,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     marginTop: 10,
   },
   splitSummaryError: {
@@ -1147,10 +1131,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: theme.border,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    minHeight: 92,
-    shadowColor: '#000',
+    flexDirection: 'column',
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 4,
@@ -1158,7 +1140,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   categoryHalf: {
-    flex: 0.3,
     minWidth: 0,
     paddingHorizontal: 12,
     paddingVertical: 14,
@@ -1178,8 +1159,8 @@ const styles = StyleSheet.create({
   },
   categorySelectorIconText: {
     color: theme.accent,
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
   },
   categorySelectorCopy: {
     flex: 1,
@@ -1187,35 +1168,34 @@ const styles = StyleSheet.create({
   },
   categorySelectorText: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   categorySelectorPlaceholder: {
     color: theme.textDim,
   },
   categorySelectorSubtext: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   categorySelectorArrow: {
     color: theme.accent,
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
     marginLeft: 6,
   },
   categoryDivider: {
-    width: 1,
-    marginVertical: 14,
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: theme.space.md,
     backgroundColor: theme.border,
   },
   descriptionHalf: {
-    flex: 0.7,
-    minWidth: 0,
+    minHeight: 72,
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     paddingHorizontal: 14,
     paddingVertical: 14,
     lineHeight: 21,
@@ -1224,7 +1204,7 @@ const styles = StyleSheet.create({
     marginTop: 36,
     marginBottom: 44,
     borderRadius: 26,
-    shadowColor: '#00f29b',
+    shadowColor: theme.mint,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.42,
     shadowRadius: 22,
@@ -1244,42 +1224,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.32)',
+    borderColor: theme.glassLight,
   },
   buttonCopy: {
     flex: 1,
     paddingRight: 14,
   },
   buttonText: { 
-    color: '#fff', 
-    fontSize: 21, 
-    fontWeight: '900',
+    color: theme.white, 
+    fontSize: theme.type.xxl, 
+    fontWeight: theme.weight.bold,
   },
   buttonSubtext: {
-    color: 'rgba(255,255,255,0.82)',
-    fontSize: 13,
-    fontWeight: '700',
+    color: theme.textOnDark,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     marginTop: 4,
   },
   buttonIconBubble: {
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: 'rgba(255,255,255,0.24)',
+    backgroundColor: theme.glassLight,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.42)',
+    borderColor: theme.glassLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
   buttonIcon: {
-    color: '#fff',
-    fontSize: 32,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
     lineHeight: 34,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: theme.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 20,
@@ -1296,7 +1276,7 @@ const styles = StyleSheet.create({
     maxHeight: 500,
     width: '90%',
     maxWidth: 400,
-    shadowColor: '#000',
+    shadowColor: theme.black,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.25,
     shadowRadius: 16,
@@ -1317,27 +1297,27 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
     borderBottomWidth: 1,
     borderBottomColor: theme.border,
-    backgroundColor: theme.accentDark || '#00a067',
+    backgroundColor: theme.accentDark,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#fff',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.medium,
+    color: theme.white,
   },
   modalCloseButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: theme.glassLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
   modalCloseText: {
-    color: '#fff',
-    fontSize: 20,
-    fontWeight: '700',
+    color: theme.white,
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.medium,
   },
   modalScroll: {
     flex: 1,
@@ -1350,13 +1330,13 @@ const styles = StyleSheet.create({
   },
   modalEmptyTitle: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   modalEmptySub: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 6,
     textAlign: 'center',
   },
@@ -1367,7 +1347,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.card,
   },
   modalOptionSelected: {
-    backgroundColor: theme.accentBg || '#0d1f18',
+    backgroundColor: theme.accentBg,
   },
   modalOptionContent: {
     flexDirection: 'row',
@@ -1377,7 +1357,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: theme.accentGlow || 'rgba(0, 193, 124, 0.15)',
+    backgroundColor: theme.accentGlow,
     borderWidth: 1,
     borderColor: theme.accent + '33',
     justifyContent: 'center',
@@ -1393,23 +1373,23 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   modalOptionText: {
-    fontSize: 16,
+    fontSize: theme.type.lg,
     color: theme.text,
-    fontWeight: '600',
+    fontWeight: theme.weight.medium,
   },
   modalOptionTextSelected: {
     color: theme.accent,
-    fontWeight: '700',
+    fontWeight: theme.weight.medium,
   },
   modalOptionSubtext: {
-    fontSize: 13,
+    fontSize: theme.type.md,
     color: theme.textDim,
     marginTop: 2,
   },
   modalOptionCheck: {
-    fontSize: 18,
+    fontSize: theme.type.xl,
     color: theme.accent,
-    fontWeight: '700',
+    fontWeight: theme.weight.medium,
     marginLeft: 8,
   },
   categoryPicker: {
@@ -1431,7 +1411,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   categoryGroupOptionSelected: {
-    backgroundColor: theme.accentBg || '#0d1f18',
+    backgroundColor: theme.accentBg,
     borderRightWidth: 3,
     borderRightColor: theme.accent,
   },
@@ -1446,8 +1426,8 @@ const styles = StyleSheet.create({
   },
   categoryGroupText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   categoryGroupTextSelected: {
     color: theme.text,
@@ -1458,8 +1438,8 @@ const styles = StyleSheet.create({
   },
   categoryOptionTitle: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
     letterSpacing: 1,
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -1477,12 +1457,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   categoryLeafOptionSelected: {
-    backgroundColor: theme.accentDim || 'rgba(0, 193, 124, 0.08)',
+    backgroundColor: theme.accentDim,
   },
   categoryLeafText: {
     color: theme.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     flex: 1,
   },
   categoryLeafTextSelected: {
@@ -1490,7 +1470,7 @@ const styles = StyleSheet.create({
   },
   successOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
@@ -1523,26 +1503,26 @@ const styles = StyleSheet.create({
   },
   successIconText: {
     color: theme.accent,
-    fontSize: 34,
-    fontWeight: '900',
+    fontSize: theme.type.display,
+    fontWeight: theme.weight.bold,
   },
   successTitle: {
     color: theme.text,
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   successSub: {
     color: theme.textSub,
-    fontSize: 14,
-    fontWeight: '800',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
     marginTop: 8,
     textAlign: 'center',
   },
   successGroup: {
     color: theme.accent,
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     marginTop: 5,
     textAlign: 'center',
   },
@@ -1572,12 +1552,12 @@ const styles = StyleSheet.create({
   },
   successSecondaryText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   successPrimaryText: {
     color: theme.onAccent,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
 });

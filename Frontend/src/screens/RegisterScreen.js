@@ -1,330 +1,125 @@
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
+import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { AuthButton, AuthError, AuthField, AuthFooterLink, AuthLayout } from '../components/AuthLayout';
 import { PASSWORD_RULE_TEXT, isValidEmail, normalizeEmail, validatePassword } from '../utils/validation';
-import { theme } from '../theme.js';
-import { CapsLockIndicator } from '../components/CapsLockIndicator';
 
 export default function RegisterScreen({ navigation }) {
+  const { register } = useAuth();
+  const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
-  const [capsLockOn, setCapsLockOn] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const { register } = useAuth();
-
-  const handleCapsLock = (text) => {
-    // Check if text contains uppercase letters and no lowercase letters
-    const hasUppercase = /[A-Z]/.test(text);
-    const hasLowercase = /[a-z]/.test(text);
-    const hasLetters = /[a-zA-Z]/.test(text);
-    
-    // Caps lock is likely on if:
-    // 1. Text has letters but no lowercase letters
-    // 2. Text has uppercase letters
-    setCapsLockOn(hasLetters && !hasLowercase && hasUppercase);
-  };
 
   const handleRegister = async () => {
-    console.log('Register button clicked');
     setErrorMessage('');
 
-    const normalizedUsername = username.trim();
-    const normalizedPassword = password.trim();
-    const normalizedEmail = normalizeEmail(email);
     const normalizedName = name.trim();
+    const normalizedUsername = username.trim();
+    const normalizedEmail = normalizeEmail(email);
+    const normalizedPassword = password.trim();
 
-    const showError = (message) => {
-      setErrorMessage(message);
-      Alert.alert('Hata', message);
-    };
-    
-    // Validation
-    if (!normalizedUsername || !normalizedPassword || !normalizedEmail || !normalizedName || !confirmPassword.trim()) {
-      showError('Tüm alanlar doldurulmalıdır');
+    if (!normalizedName || !normalizedUsername || !normalizedEmail || !normalizedPassword || !confirmPassword.trim()) {
+      setErrorMessage('Tüm alanları doldurmalısın.');
+      return;
+    }
+
+    if (!isValidEmail(normalizedEmail)) {
+      setErrorMessage('Geçerli bir e-posta adresi gir.');
       return;
     }
 
     const passwordError = validatePassword(normalizedPassword);
     if (passwordError) {
-      showError(passwordError);
+      setErrorMessage(passwordError);
       return;
     }
 
     if (normalizedPassword !== confirmPassword.trim()) {
-      showError('Şifreler eşleşmiyor');
+      setErrorMessage('Şifreler eşleşmiyor.');
       return;
     }
 
-    if (!isValidEmail(normalizedEmail)) {
-      showError('Geçerli bir e-posta adresi giriniz');
-      return;
-    }
-
-    console.log('Validation passed, calling register API...');
     setLoading(true);
     try {
-      const result = await register(
-        normalizedUsername,
-        normalizedPassword,
-        normalizedEmail,
-        normalizedName
-      );
-      
-      console.log('Register result:', result);
-      
-      if (result.success) {
-        console.log('Register successful');
-        // Navigation will be handled by AuthNavigator
-      } else {
-        console.log('Register failed:', result.error);
-        const message = result.error || 'Kayıt yapılamadı';
-        setErrorMessage(message);
-        Alert.alert('Kayıt Hatası', message);
+      const result = await register(normalizedUsername, normalizedPassword, normalizedEmail, normalizedName);
+      if (!result?.success) {
+        setErrorMessage(result?.error || 'Kayıt yapılamadı.');
       }
-    } catch (error) {
-      console.log('Register error:', error);
-      setErrorMessage('Bir sorun oluştu');
-      Alert.alert('Hata', 'Bir sorun oluştu');
+      // Başarılıysa AuthNavigator ana ekrana geçer.
+    } catch {
+      setErrorMessage('Kayıt sırasında beklenmeyen bir hata oluştu.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <AuthLayout
+      title="Hesap oluştur"
+      subtitle="Arkadaşlarınla harcamaları bölüşmeye birkaç saniyede başla."
+      footer={
+        <AuthFooterLink
+          text="Zaten hesabın var mı?"
+          linkText="Giriş yap"
+          onPress={() => navigation.navigate('Login')}
+          disabled={loading}
+        />
+      }
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContainer}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.header}>
-          <View style={styles.logoContainer}>
-            <Text style={styles.logo}>👤</Text>
-          </View>
-          <Text style={styles.title}>Yeni Hesap</Text>
-          <Text style={styles.subtitle}>Split'e katılın</Text>
-        </View>
+      <AuthField
+        label="Ad soyad"
+        placeholder="Adın ve soyadın"
+        value={name}
+        onChangeText={setName}
+        autoCapitalize="words"
+        textContentType="name"
+      />
+      <AuthField
+        label="Kullanıcı adı"
+        placeholder="kullaniciadi"
+        hint="Arkadaşların seni bu adla bulur."
+        value={username}
+        onChangeText={setUsername}
+        autoCapitalize="none"
+        textContentType="username"
+      />
+      <AuthField
+        label="E-posta"
+        placeholder="ornek@eposta.com"
+        value={email}
+        onChangeText={setEmail}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        textContentType="emailAddress"
+      />
+      <AuthField
+        label="Şifre"
+        placeholder="Şifren"
+        hint={PASSWORD_RULE_TEXT}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoCapitalize="none"
+        textContentType="newPassword"
+      />
+      <AuthField
+        label="Şifre tekrar"
+        placeholder="Şifreni tekrar gir"
+        value={confirmPassword}
+        onChangeText={setConfirmPassword}
+        secureTextEntry
+        autoCapitalize="none"
+        textContentType="newPassword"
+        returnKeyType="go"
+        onSubmitEditing={handleRegister}
+      />
 
-        <View style={styles.form}>
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Ad Soyad</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Adınız soyadınız"
-              placeholderTextColor={theme.textDim}
-              value={name}
-              onChangeText={setName}
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Kullanıcı Adı</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Kullanıcı adınız"
-              placeholderTextColor={theme.textDim}
-              value={username}
-              onChangeText={setUsername}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>E-posta</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="ornek@email.com"
-              placeholderTextColor={theme.textDim}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Şifre</Text>
-            <TextInput
-              style={styles.input}
-              placeholder={PASSWORD_RULE_TEXT}
-              placeholderTextColor={theme.textDim}
-              value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                handleCapsLock(text);
-              }}
-              secureTextEntry
-            />
-            <CapsLockIndicator isVisible={capsLockOn} />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Şifre Tekrar</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Şifrenizi tekrar girin"
-              placeholderTextColor={theme.textDim}
-              value={confirmPassword}
-              onChangeText={(text) => {
-                setConfirmPassword(text);
-                handleCapsLock(text);
-              }}
-              secureTextEntry
-            />
-            <CapsLockIndicator isVisible={capsLockOn} />
-          </View>
-
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={handleRegister}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Kayıt Ol</Text>
-            )}
-          </TouchableOpacity>
-
-          {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Zaten hesabınız var mı?</Text>
-            <TouchableOpacity
-              onPress={() => navigation.navigate('Login')}
-            >
-              <Text style={styles.footerLink}>Giriş Yap</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <AuthError message={errorMessage} />
+      <AuthButton label="Kayıt ol" onPress={handleRegister} loading={loading} />
+    </AuthLayout>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.bg,
-  },
-  scrollContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  logoContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: theme.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: theme.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  logo: {
-    fontSize: 40,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: theme.text,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: theme.textDim,
-    textAlign: 'center',
-  },
-  form: {
-    width: '100%',
-  },
-  inputGroup: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: theme.text,
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: theme.card,
-    color: theme.text,
-    borderRadius: 12,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: theme.border,
-    fontSize: 16,
-  },
-  button: {
-    backgroundColor: theme.accent,
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 24,
-    shadowColor: theme.accent,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  errorText: {
-    color: '#ff8a8a',
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 12,
-    textAlign: 'center',
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 32,
-  },
-  footerText: {
-    color: theme.textDim,
-    fontSize: 14,
-    marginRight: 8,
-  },
-  footerLink: {
-    color: theme.accent,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-});

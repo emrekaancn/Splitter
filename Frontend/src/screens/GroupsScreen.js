@@ -13,7 +13,7 @@ import { apiFetch } from '../api/client';
 import { GROUP_ICON_OPTIONS, GROUP_ICON_PREFIX, getGroupIconOption, getGroupPhotoUri } from '../constants/groupIcons';
 import { CURRENCIES, DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
 
-const GROUP_COLORS = ['#00c17c', '#35f8a8', '#00a86b', '#ffb347', '#ff5c87', '#5cc8ff'];
+const GROUP_COLORS = [theme.accent, theme.mint, theme.accentDark, theme.amber, theme.red, theme.palette.sky];
 const WHEEL_ITEM_HEIGHT = 44;
 const WHEEL_VALUES_PADDING = WHEEL_ITEM_HEIGHT * 2;
 const WHEEL_LOOP_COUNT = 5;
@@ -201,12 +201,12 @@ export default function GroupsScreen({ navigation }) {
     if (deadlineEnabled) {
       const parsedDeadline = parseDeadline(deadlineDate, deadlineTime);
       if (!parsedDeadline) {
-        Alert.alert('Hatalı tarih', 'Deadline için YYYY-MM-DD ve HH.MM formatında geçerli bir tarih gir.');
+        Alert.alert('Hatalı tarih', 'Bitiş tarihi için YYYY-AA-GG ve SS.DD biçiminde geçerli bir tarih gir.');
         return;
       }
 
       if (parsedDeadline <= new Date()) {
-        Alert.alert('Hatalı tarih', 'Deadline bugünden ileri bir zaman olmalı.');
+        Alert.alert('Hatalı tarih', 'Bitiş tarihi bugünden ileri bir zaman olmalı.');
         return;
       }
 
@@ -375,7 +375,7 @@ export default function GroupsScreen({ navigation }) {
       >
         <View style={styles.header}>
           <View>
-            <Text style={styles.eyebrow}>GROUPS</Text>
+            <Text style={styles.eyebrow}>GRUPLAR</Text>
             <Text style={styles.title}>Gruplarım</Text>
           </View>
           <View style={styles.headerIcon}>
@@ -384,7 +384,7 @@ export default function GroupsScreen({ navigation }) {
         </View>
 
         <LinearGradient
-          colors={['#063826', '#0b4c36', '#00a86b']}
+          colors={theme.gradients.hero}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.createPanel}
@@ -420,7 +420,7 @@ export default function GroupsScreen({ navigation }) {
                     <GroupTypeIcon
                       option={option}
                       size={19}
-                      color={selected ? option.color : 'rgba(255,255,255,0.84)'}
+                      color={selected ? option.color : theme.textOnDark}
                     />
                     <Text style={[styles.iconOptionText, selected && styles.iconOptionTextSelected]}>
                       {option.label}
@@ -435,7 +435,7 @@ export default function GroupsScreen({ navigation }) {
             <TextInput
               style={styles.createInput}
               placeholder="Örn. İtalya tatili"
-              placeholderTextColor="rgba(255,255,255,0.5)"
+              placeholderTextColor={theme.textOnDarkDim}
               value={newGroupName}
               onChangeText={setNewGroupName}
               onFocus={() => setFocused(true)}
@@ -450,10 +450,10 @@ export default function GroupsScreen({ navigation }) {
               disabled={!newGroupName.trim() || creating}
             >
               {creating ? (
-                <ActivityIndicator size="small" color="#063826" />
+                <ActivityIndicator size="small" color={theme.accentDeep} />
               ) : (
                 <>
-                  <Feather name="plus" size={17} color="#063826" />
+                  <Feather name="plus" size={17} color={theme.accentDeep} />
                   <Text style={styles.createButtonText}>Oluştur</Text>
                 </>
               )}
@@ -491,7 +491,7 @@ export default function GroupsScreen({ navigation }) {
           <View style={styles.deadlinePanel}>
             <View style={styles.deadlineTopRow}>
               <View>
-                <Text style={styles.deadlineTitle}>Deadline</Text>
+                <Text style={styles.deadlineTitle}>Bitiş tarihi</Text>
                 <Text style={styles.deadlineSub}>
                   {deadlineEnabled ? 'Grup bu tarihe kadar aktif kalsın' : 'Bu grup süresiz açık kalsın'}
                 </Text>
@@ -527,14 +527,14 @@ export default function GroupsScreen({ navigation }) {
                     onPress={openDeadlineCalendar}
                   >
                     <View style={styles.deadlineCalendarSlot}>
-                      <Feather name="calendar" size={15} color="#07110d" />
+                      <Feather name="calendar" size={15} color={theme.onAccent} />
                     </View>
                     <TextInput
                       style={styles.deadlineInput}
                       value={deadlineDate}
                       onChangeText={setDeadlineDate}
                       placeholder="YYYY-MM-DD"
-                      placeholderTextColor="rgba(255,255,255,0.45)"
+                      placeholderTextColor={theme.textOnDarkDim}
                       keyboardType="numbers-and-punctuation"
                       pointerEvents="none"
                       editable={false}
@@ -546,7 +546,7 @@ export default function GroupsScreen({ navigation }) {
                     onPress={openTimePicker}
                   >
                     <View style={styles.deadlineTimeSlot}>
-                      <Feather name="clock" size={15} color="#07110d" />
+                      <Feather name="clock" size={15} color={theme.onAccent} />
                     </View>
                     <Text style={styles.deadlineTimeText}>{deadlineTime}</Text>
                   </TouchableOpacity>
@@ -571,7 +571,7 @@ export default function GroupsScreen({ navigation }) {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Aktif gruplar</Text>
           <View style={styles.sectionCountBadge}>
-            <Feather name="layers" size={15} color="#07110d" />
+            <Feather name="layers" size={15} color={theme.onAccent} />
             <Text style={styles.sectionCount}>{groups.length} grup</Text>
           </View>
         </View>
@@ -904,7 +904,7 @@ export default function GroupsScreen({ navigation }) {
                 disabled={deletingGroupId !== null}
               >
                 {deletingGroupId !== null ? (
-                  <ActivityIndicator size="small" color="#fff" />
+                  <ActivityIndicator size="small" color={theme.white} />
                 ) : (
                   <Text style={styles.deleteAcceptText}>Sil</Text>
                 )}
@@ -937,14 +937,14 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: theme.accent,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     letterSpacing: 1.4,
   },
   title: {
     color: theme.text,
-    fontSize: 30,
-    fontWeight: '900',
+    fontSize: theme.type.h1,
+    fontWeight: theme.weight.bold,
     marginTop: 3,
   },
   headerIcon: {
@@ -961,7 +961,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: theme.glassLight,
     shadowColor: theme.accent,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,
@@ -977,14 +977,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   createTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   createSub: {
-    color: 'rgba(255,255,255,0.72)',
-    fontSize: 12,
-    fontWeight: '700',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   iconPickerBlock: {
@@ -997,52 +997,52 @@ const styles = StyleSheet.create({
   iconOption: {
     minHeight: 46,
     borderRadius: 23,
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: theme.glassLight,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 13,
     gap: 7,
   },
   iconOptionSelected: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: theme.glassBorder,
   },
   iconOptionText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.white,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   iconOptionTextSelected: {
-    color: '#fff',
+    color: theme.white,
   },
   createInputWrap: {
     minHeight: 58,
     borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.24)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: theme.glassLight,
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: 16,
     paddingRight: 8,
   },
   createInputFocused: {
-    borderColor: 'rgba(255,255,255,0.42)',
-    backgroundColor: 'rgba(0,0,0,0.32)',
+    borderColor: theme.glassLight,
+    backgroundColor: theme.scrim,
   },
   createInput: {
     flex: 1,
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '700',
+    color: theme.white,
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     paddingVertical: 12,
   },
   createButton: {
     minWidth: 94,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#fff',
+    backgroundColor: theme.white,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1053,16 +1053,16 @@ const styles = StyleSheet.create({
     opacity: 0.48,
   },
   createButtonText: {
-    color: '#063826',
-    fontSize: 13,
-    fontWeight: '900',
+    color: theme.accentDeep,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   deadlinePanel: {
     marginTop: 12,
     borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: theme.glassBorder,
     padding: 12,
   },
   currencyChipRow: {
@@ -1076,22 +1076,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: theme.glassBorder,
   },
   currencyChipSelected: {
     backgroundColor: theme.text,
     borderColor: theme.text,
   },
   currencyChipText: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 12,
-    fontWeight: '800',
+    color: theme.textOnDark,
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   currencyChipTextSelected: {
     color: theme.onAccent,
-    fontWeight: '900',
+    fontWeight: theme.weight.bold,
   },
   deadlineTopRow: {
     flexDirection: 'row',
@@ -1100,22 +1100,22 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   deadlineTitle: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   deadlineSub: {
-    color: 'rgba(255,255,255,0.68)',
-    fontSize: 11,
-    fontWeight: '700',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     marginTop: 3,
   },
   deadlineToggle: {
     minHeight: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: theme.glassBorder,
     flexDirection: 'row',
     padding: 3,
   },
@@ -1127,15 +1127,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   deadlineToggleOptionActive: {
-    backgroundColor: '#fff',
+    backgroundColor: theme.white,
   },
   deadlineToggleText: {
-    color: 'rgba(255,255,255,0.74)',
-    fontSize: 11,
-    fontWeight: '900',
+    color: theme.textOnDarkDim,
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   deadlineToggleTextActive: {
-    color: '#063826',
+    color: theme.accentDeep,
   },
   deadlineInputRow: {
     flexDirection: 'row',
@@ -1146,9 +1146,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: 15,
-    backgroundColor: 'rgba(0,0,0,0.26)',
+    backgroundColor: theme.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: theme.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1175,15 +1175,15 @@ const styles = StyleSheet.create({
   },
   deadlineInput: {
     flex: 1,
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '800',
+    color: theme.white,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
     paddingVertical: 9,
   },
   deadlineTimeText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   quickDeadlineRow: {
     flexDirection: 'row',
@@ -1193,17 +1193,17 @@ const styles = StyleSheet.create({
   quickDeadlineChip: {
     minHeight: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.11)',
+    backgroundColor: theme.glassBorder,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: theme.glassLight,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 11,
   },
   quickDeadlineText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -1214,15 +1214,15 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: theme.text,
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   sectionCountBadge: {
     minHeight: 38,
     borderRadius: 19,
     backgroundColor: theme.accent,
     borderWidth: 1,
-    borderColor: '#35f8a8',
+    borderColor: theme.mint,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
@@ -1234,9 +1234,9 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   sectionCount: {
-    color: '#07110d',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   groupList: {
     gap: 12,
@@ -1289,8 +1289,8 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   groupAvatarText: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontSize: theme.type.xxl,
+    fontWeight: theme.weight.bold,
   },
   groupInfo: {
     flex: 1,
@@ -1298,8 +1298,8 @@ const styles = StyleSheet.create({
   },
   groupName: {
     color: theme.text,
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
   },
   groupMetaRow: {
     flexDirection: 'row',
@@ -1309,13 +1309,13 @@ const styles = StyleSheet.create({
   },
   groupMeta: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
   },
   groupMetaDot: {
     color: theme.textDim,
-    fontSize: 12,
-    fontWeight: '900',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   groupDeadlineRow: {
     flexDirection: 'row',
@@ -1325,8 +1325,8 @@ const styles = StyleSheet.create({
   },
   groupDeadline: {
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
   },
   deleteButton: {
     width: 44,
@@ -1371,20 +1371,20 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     color: theme.text,
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   emptySub: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     textAlign: 'center',
     lineHeight: 20,
     marginTop: 8,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: theme.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
@@ -1393,9 +1393,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 360,
     borderRadius: 24,
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderWidth: 1,
-    borderColor: '#343434',
+    borderColor: theme.borderStrong,
     padding: 16,
   },
   calendarHeader: {
@@ -1416,8 +1416,8 @@ const styles = StyleSheet.create({
   },
   calendarTitle: {
     color: theme.text,
-    fontSize: 17,
-    fontWeight: '900',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.bold,
     textTransform: 'capitalize',
   },
   calendarWeekRow: {
@@ -1427,8 +1427,8 @@ const styles = StyleSheet.create({
   calendarWeekText: {
     flex: 1,
     color: theme.textSub,
-    fontSize: 11,
-    fontWeight: '900',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.bold,
     textAlign: 'center',
   },
   calendarGrid: {
@@ -1454,14 +1454,14 @@ const styles = StyleSheet.create({
   },
   calendarDayText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   calendarDayTextDisabled: {
     color: theme.textDim,
   },
   calendarDayTextSelected: {
-    color: '#07110d',
+    color: theme.onAccent,
   },
   calendarFooter: {
     flexDirection: 'row',
@@ -1489,21 +1489,21 @@ const styles = StyleSheet.create({
   },
   calendarFooterText: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   calendarDoneText: {
-    color: '#07110d',
-    fontSize: 13,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   timePickerModal: {
     width: '100%',
     maxWidth: 340,
     borderRadius: 26,
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderWidth: 1,
-    borderColor: '#343434',
+    borderColor: theme.borderStrong,
     padding: 16,
   },
   timePickerHeader: {
@@ -1512,19 +1512,19 @@ const styles = StyleSheet.create({
   },
   timePickerTitle: {
     color: theme.text,
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   timePickerPreview: {
     color: theme.accent,
-    fontSize: 28,
-    fontWeight: '900',
+    fontSize: theme.type.h1,
+    fontWeight: theme.weight.bold,
     marginTop: 6,
   },
   timeWheelWrap: {
     height: WHEEL_ITEM_HEIGHT * 5,
     borderRadius: 22,
-    backgroundColor: '#0f0f0f',
+    backgroundColor: theme.surface,
     borderWidth: 1,
     borderColor: theme.border,
     flexDirection: 'row',
@@ -1558,18 +1558,18 @@ const styles = StyleSheet.create({
   },
   timeWheelText: {
     color: theme.textSub,
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: theme.type.h2,
+    fontWeight: theme.weight.bold,
   },
   timeWheelTextSelected: {
-    color: '#fff',
-    fontSize: 30,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.h1,
+    fontWeight: theme.weight.bold,
   },
   timeWheelSeparator: {
     color: theme.accent,
-    fontSize: 28,
-    fontWeight: '900',
+    fontSize: theme.type.h1,
+    fontWeight: theme.weight.bold,
     marginHorizontal: 4,
   },
   timePickerFooter: {
@@ -1590,8 +1590,8 @@ const styles = StyleSheet.create({
   },
   timeCancelText: {
     color: theme.text,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   timeDoneButton: {
     minHeight: 42,
@@ -1602,17 +1602,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   timeDoneText: {
-    color: '#07110d',
-    fontSize: 13,
-    fontWeight: '900',
+    color: theme.onAccent,
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.bold,
   },
   deleteConfirmModal: {
     width: '100%',
     maxWidth: 360,
     borderRadius: 24,
-    backgroundColor: '#141414',
+    backgroundColor: theme.modal,
     borderWidth: 1,
-    borderColor: '#343434',
+    borderColor: theme.borderStrong,
     padding: 20,
     alignItems: 'center',
   },
@@ -1627,13 +1627,13 @@ const styles = StyleSheet.create({
   },
   deleteConfirmTitle: {
     color: theme.text,
-    fontSize: 19,
-    fontWeight: '900',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.bold,
   },
   deleteConfirmText: {
     color: theme.textSub,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: theme.type.md,
+    fontWeight: theme.weight.medium,
     lineHeight: 20,
     textAlign: 'center',
     marginTop: 8,
@@ -1656,20 +1656,20 @@ const styles = StyleSheet.create({
   },
   deleteCancelText: {
     color: theme.text,
-    fontSize: 14,
-    fontWeight: '900',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
   deleteAcceptButton: {
     flex: 1,
     minHeight: 46,
     borderRadius: 16,
-    backgroundColor: '#991b1b',
+    backgroundColor: theme.dangerDeep,
     alignItems: 'center',
     justifyContent: 'center',
   },
   deleteAcceptText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '900',
+    color: theme.white,
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.bold,
   },
 });

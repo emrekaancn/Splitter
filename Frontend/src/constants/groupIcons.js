@@ -1,18 +1,21 @@
 import { resolveApiUrl } from '../api/client';
+import { theme } from '../theme.js';
+
+const { palette } = theme;
 
 // Grup ikonu, Group.Description içinde `group-icon:<key>` önekiyle saklanır.
 export const GROUP_ICON_PREFIX = 'group-icon:';
 
 export const GROUP_ICON_OPTIONS = [
-  { key: 'travel', label: 'Seyahat', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: '#5cc8ff' },
-  { key: 'home', label: 'Ev', icon: 'home', color: '#ffb347' },
-  { key: 'work', label: 'İş', icon: 'briefcase', color: '#8f9bff' },
-  { key: 'friends', label: 'Arkadaş', icon: 'users', color: '#00c17c' },
-  { key: 'couple', label: 'Partner', icon: 'heart', color: '#ff5c87' },
-  { key: 'school', label: 'Okul', icon: 'book-open', color: '#c78cff' },
-  { key: 'shopping', label: 'Alışveriş', icon: 'shopping-bag', color: '#ff8f5c' },
-  { key: 'event', label: 'Etkinlik', icon: 'music', color: '#ffd166' },
-  { key: 'other', label: 'Diğer', icon: 'circle', color: '#b8b8b8' },
+  { key: 'travel', label: 'Seyahat', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: palette.sky },
+  { key: 'home', label: 'Ev', icon: 'home', color: palette.amber },
+  { key: 'work', label: 'İş', icon: 'briefcase', color: palette.periwinkle },
+  { key: 'friends', label: 'Arkadaş', icon: 'users', color: palette.green400 },
+  { key: 'couple', label: 'Partner', icon: 'heart', color: palette.rose },
+  { key: 'school', label: 'Okul', icon: 'book-open', color: palette.lilac },
+  { key: 'shopping', label: 'Alışveriş', icon: 'shopping-bag', color: palette.coral },
+  { key: 'event', label: 'Etkinlik', icon: 'music', color: palette.sun },
+  { key: 'other', label: 'Diğer', icon: 'circle', color: palette.gray200 },
 ];
 
 const DEFAULT_GROUP_ICON = GROUP_ICON_OPTIONS[3];

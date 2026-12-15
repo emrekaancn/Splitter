@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl, ActivityIndicator, Alert, Dimensions
+  RefreshControl, ActivityIndicator, Alert
 } from 'react-native';
 import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,11 +12,8 @@ import { apiFetch } from '../api/client';
 import { formatMoney } from '../utils/money';
 import { DEFAULT_CURRENCY, getCurrency } from '../constants/currencies';
 
-const { width } = Dimensions.get('window');
 
-const CHART_WIDTH = width - 32;
 const BAR_WIDTH = 30;
-const BAR_SPACING = 20;
 
 
 export default function ActivityScreen() {
@@ -81,21 +78,17 @@ export default function ActivityScreen() {
     return (
       <View style={styles.chartContainer}>
         <View style={styles.chartArea}>
-          {/* Y-axis labels */}
+          {/* Y ekseni: üstte en büyük değer */}
           <View style={styles.yAxis}>
-            {[0, 25, 50, 75, 100].map((percentage) => (
+            {[100, 75, 50, 25, 0].map((percentage) => (
               <Text key={percentage} style={styles.yAxisLabel}>
-                {Math.round(maxValue * percentage / 100)}
+                {Math.round(maxValue * percentage / 100).toLocaleString('tr-TR')}
               </Text>
             ))}
           </View>
 
-          {/* Bars */}
-          <ScrollView 
-            horizontal 
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.barsContainer}
-          >
+          {/* Sütunlar: tüm aralıklar ekrana eşit dağılır */}
+          <View style={styles.barsContainer}>
             {activityData.map((item, index) => (
               <View key={index} style={styles.barGroup}>
                 <View style={styles.bars}>
@@ -120,10 +113,10 @@ export default function ActivityScreen() {
                     ]}
                   />
                 </View>
-                <Text style={styles.barLabel}>{item.label}</Text>
+                <Text style={styles.barLabel} numberOfLines={2}>{item.label}</Text>
               </View>
             ))}
-          </ScrollView>
+          </View>
         </View>
 
         {/* Legend */}
@@ -226,7 +219,7 @@ export default function ActivityScreen() {
     return (
       <View style={styles.container}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-          <Text style={styles.headerTitle}>AKTİVİTE</Text>
+          <Text style={styles.headerTitle}>ANALİZ</Text>
         </View>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
@@ -240,7 +233,7 @@ export default function ActivityScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Text style={styles.headerTitle}>AKTİVİTE</Text>
+        <Text style={styles.headerTitle}>ANALİZ</Text>
         <TouchableOpacity style={styles.refreshBtn} onPress={onRefresh}>
           <Feather name="refresh-cw" size={20} color={theme.text} />
         </TouchableOpacity>
@@ -293,8 +286,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.bg,
   },
   headerTitle: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: theme.type.xs,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
     letterSpacing: 1.2,
   },
@@ -309,7 +302,7 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 12,
     color: theme.textSub,
-    fontSize: 14,
+    fontSize: theme.type.base,
   },
   scroll: {
     flex: 1,
@@ -339,8 +332,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.accent,
   },
   toggleButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.medium,
     color: theme.textSub,
   },
   toggleButtonTextActive: {
@@ -366,8 +359,8 @@ const styles = StyleSheet.create({
   },
   currencyChipText: {
     color: theme.textSub,
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: theme.type.sm,
+    fontWeight: theme.weight.bold,
   },
   currencyChipTextActive: {
     color: theme.accent,
@@ -389,18 +382,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   summaryLabel: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginBottom: 4,
   },
   summaryValueIncome: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.accent,
   },
   summaryValueExpense: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.red,
   },
   netRow: {
@@ -412,13 +405,13 @@ const styles = StyleSheet.create({
     borderTopColor: theme.border,
   },
   netLabel: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: theme.type.base,
+    fontWeight: theme.weight.medium,
     color: theme.text,
   },
   netValue: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: theme.type.xl,
+    fontWeight: theme.weight.medium,
   },
   netPositive: {
     color: theme.accent,
@@ -438,24 +431,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   yAxis: {
-    width: 40,
+    width: 44,
+    height: 200,
     justifyContent: 'space-between',
-    marginRight: 12,
+    marginRight: theme.space.sm,
   },
   yAxisLabel: {
-    fontSize: 10,
+    fontSize: theme.type.xs,
     color: theme.textDim,
     textAlign: 'right',
   },
   barsContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    height: 200,
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-around',
   },
   barGroup: {
+    flex: 1,
     alignItems: 'center',
-    marginRight: BAR_SPACING,
   },
   bars: {
     flexDirection: 'row',
@@ -474,7 +468,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.red,
   },
   barLabel: {
-    fontSize: 10,
+    fontSize: theme.type.xs,
     color: theme.textSub,
     marginTop: 8,
     textAlign: 'center',
@@ -495,7 +489,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   legendText: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
   },
   emptyState: {
@@ -503,13 +497,13 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: theme.type.lg,
+    fontWeight: theme.weight.medium,
     color: theme.text,
     marginTop: 12,
   },
   emptySub: {
-    fontSize: 12,
+    fontSize: theme.type.sm,
     color: theme.textSub,
     marginTop: 4,
   },
