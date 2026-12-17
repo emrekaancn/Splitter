@@ -45,8 +45,9 @@ public class MeController : ApiControllerBase
                 totalSpent = l.TotalSpent,
                 balance = l.Members.FirstOrDefault(m => m.UserId == me)?.Balance ?? 0m
             })
+            // Farklı para birimleri karşılaştırılmaz: önce aktif, sonra açık bakiyesi olan, sonra ada göre.
             .OrderBy(g => g.isExpired)
-            .ThenByDescending(g => Math.Abs(g.balance))
+            .ThenBy(g => g.balance == 0)
             .ThenBy(g => g.groupName)
             .ToList();
 
@@ -57,13 +58,20 @@ public class MeController : ApiControllerBase
                 currency = g.Key,
                 receivable = Money.Round(g.Where(x => x.balance > 0).Sum(x => x.balance)),
                 payable = Money.Round(g.Where(x => x.balance < 0).Sum(x => -x.balance)),
-                net = Money.Round(g.Sum(x => x.balance))
+                net = Money.Round(g.Sum(x => x.balance)),
+                openGroups = g.Count(x => x.balance != 0),
+                groupCount = g.Count()
             })
-            .OrderByDescending(t => t.receivable + t.payable)
+            // Öne çıkan birim tutara göre değil (birimler karşılaştırılamaz), grup sayısına göre seçilir.
+            .OrderByDescending(t => t.openGroups)
+            .ThenByDescending(t => t.groupCount)
+            .ThenBy(t => t.currency)
             .ToList();
 
         // Önerilen transferlerden beni ilgilendirenler, kişi + para birimi bazında.
-        // amount > 0: o bana borçlu; amount < 0: ben ona borçluyum.
+        // amount > 0: o bana borçlu; amount < 0: ben ona borçluyum; 0: gruplarda karşılıklı borç var.
+        // Ödeme grup bazında yapıldığından, net tutar sıfır olsa da açık grubu olan kişi listede kalır;
+        // groups[].amount yönü taşır. iban yalnızca en az bir grupta ona borçluysam dolu gelir.
         var people = ledgers
             .SelectMany(l => l.Transfers
                 .Where(t => t.FromUserId == me || t.ToUserId == me)
@@ -97,7 +105,6 @@ public class MeController : ApiControllerBase
                         .ToList()
                 };
             })
-            .Where(p => p.amount != 0)
             .OrderBy(p => p.amount) // önce borçlarım
             .ToList();
 

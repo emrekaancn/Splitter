@@ -4,7 +4,7 @@ import {
   View, Text, TouchableOpacity, TextInput, StyleSheet,
   ScrollView, Alert, ActivityIndicator, RefreshControl, Modal, Image
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { Feather } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
@@ -107,9 +107,6 @@ const isSameDate = (firstDate, secondDate) => (
 );
 
 const GroupTypeIcon = ({ option, size, color }) => {
-  if (option.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={option.icon} size={size} color={color} />;
-  }
 
   return <Feather name={option.icon} size={size} color={color} />;
 };

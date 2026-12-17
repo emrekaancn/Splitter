@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd Backend && ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile"],
+      "port": 5107,
+      "url": "http://localhost:5107"
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd Frontend && npm run web -- --port 8081"],
+      "port": 8081
+    }
+  ]
+}

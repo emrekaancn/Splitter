@@ -27,15 +27,43 @@ const greetingFor = (date = new Date()) => {
 };
 
 // ── Net bakiye kartı ─────────────────────────────────────────────
-function NetBalanceCard({ totals = [], loading, onPress }) {
-  // Birden fazla para birimi varsa en çok hareket olan öne çıkar; diğerleri altta listelenir.
+const hasMovement = (total) => Number(total.receivable || 0) !== 0 || Number(total.payable || 0) !== 0;
+
+function balanceHint(primary, others) {
+  const net = Number(primary.net || 0);
+  if (net > 0) return 'Sana ödenecek tutar, borcundan fazla';
+  if (net < 0) return 'Ödemen gereken tutar, alacağından fazla';
+  if (hasMovement(primary)) return 'Alacağın ve borcun eşit; gruplarda ayrı ayrı ödenmeli';
+  if (others.some(hasMovement)) return `${primary.currency} cinsinden ödeştin`;
+  return 'Herkesle ödeştin';
+}
+
+function NetBalanceCard({ totals = [], loading, error, onPress, onRetry }) {
+  // Birden fazla para birimi varsa en çok açık grubu olan öne çıkar (backend sıralar); diğerleri altta listelenir.
   const [primary, ...others] = totals.length > 0
     ? totals
     : [{ currency: DEFAULT_CURRENCY, receivable: 0, payable: 0, net: 0 }];
   const net = Number(primary.net || 0);
-  const hint = net > 0
-    ? 'Sana ödenecek tutar, borcundan fazla'
-    : net < 0 ? 'Ödemen gereken tutar, alacağından fazla' : 'Herkesle ödeştin';
+  const hint = balanceHint(primary, others);
+
+  if (error && !loading) {
+    return (
+      <TouchableOpacity activeOpacity={0.9} onPress={onRetry}>
+        <LinearGradient colors={theme.gradients.hero} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <Text style={styles.heroLabel}>Net durumun</Text>
+          <View style={styles.heroError}>
+            <Feather name="alert-circle" size={22} color={theme.text} />
+            <Text style={styles.heroErrorTitle}>Bakiyeler yüklenemedi</Text>
+            <Text style={styles.heroHint}>Bağlantını kontrol et ve tekrar dene.</Text>
+          </View>
+          <View style={styles.retryPill}>
+            <Feather name="refresh-cw" size={14} color={theme.text} />
+            <Text style={styles.retryPillText}>Tekrar dene</Text>
+          </View>
+        </LinearGradient>
+      </TouchableOpacity>
+    );
+  }
 
   return (
     <TouchableOpacity activeOpacity={0.9} onPress={onPress}>
@@ -91,6 +119,18 @@ function NetBalanceCard({ totals = [], loading, onPress }) {
   );
 }
 
+function LoadError({ message, onRetry }) {
+  return (
+    <View style={styles.empty}>
+      <Feather name="alert-circle" size={22} color={theme.red} />
+      <Text style={styles.emptyTitle}>{message}</Text>
+      <TouchableOpacity style={styles.emptyButton} onPress={onRetry}>
+        <Text style={styles.emptyButtonText}>Tekrar dene</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function SectionHeader({ title, actionLabel, onAction }) {
   return (
     <View style={styles.sectionHeader}>
@@ -112,6 +152,8 @@ export default function DashboardScreen({ navigation }) {
 
   const [groups, setGroups] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [summaryError, setSummaryError] = useState(false);
+  const [groupsError, setGroupsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [friends, setFriends] = useState([]);
@@ -125,10 +167,13 @@ export default function DashboardScreen({ navigation }) {
   const firstName = (user?.name || user?.username || '').trim().split(' ')[0];
   const people = summary?.people || [];
   const groupBalances = Object.fromEntries((summary?.groups || []).map(g => [g.groupId, g]));
-  // Önce aktif gruplar, sonra bakiyesi büyük olanlar (ödeşilmiş gruplar altta).
+  // Önce aktif gruplar, sonra açık bakiyesi olanlar (ödeşilmiş gruplar altta). Farklı para birimindeki
+  // tutarlar karşılaştırılamayacağı için büyüklüğe göre sıralanmaz.
+  const hasOpenBalance = (group) => Number(groupBalances[group.id]?.balance || 0) !== 0;
   const sortedGroups = [...groups].sort((a, b) =>
     Number(Boolean(a.isExpired)) - Number(Boolean(b.isExpired)) ||
-    Math.abs(Number(groupBalances[b.id]?.balance || 0)) - Math.abs(Number(groupBalances[a.id]?.balance || 0)));
+    Number(hasOpenBalance(b)) - Number(hasOpenBalance(a)) ||
+    String(a.name || '').localeCompare(String(b.name || ''), 'tr'));
 
   // ── Veri ──────────────────────────────────────────────────────
   // İki istek: grup listesi + tüm bakiyelerin özeti. Ekran her odaklandığında yenilenir.
@@ -140,13 +185,18 @@ export default function DashboardScreen({ navigation }) {
       apiFetch('/api/me/balances'),
     ]);
 
+    // Hata durumunda eski veri gösterilmez: "borcun yok" / "grubun yok" gibi yanıltıcı boş durumlar yerine hata kartı çıkar.
     if (groupsResult.status === 'fulfilled') {
       setGroups(Array.isArray(groupsResult.value) ? groupsResult.value : []);
+      setGroupsError(false);
+    } else {
+      setGroupsError(true);
     }
     if (summaryResult.status === 'fulfilled') {
       setSummary(summaryResult.value);
+      setSummaryError(false);
     } else {
-      console.log('Balance summary error:', summaryResult.reason);
+      setSummaryError(true);
     }
     setLoading(false);
     setRefreshing(false);
@@ -248,11 +298,18 @@ export default function DashboardScreen({ navigation }) {
   ];
 
   // ── Satırlar ──────────────────────────────────────────────────
+  const retryDashboard = () => {
+    setLoading(true);
+    loadDashboard();
+  };
+
   const renderPerson = (person, index, list) => {
     const iOwe = person.amount < 0;
+    const mutual = person.amount === 0; // gruplarda karşılıklı borç var, net sıfır
     const groupText = person.groups?.length === 1
       ? person.groups[0].groupName
       : `${person.groups?.length || 0} grupta`;
+    const relation = mutual ? 'Karşılıklı borç' : iOwe ? 'Ona borçlusun' : 'Sana borçlu';
 
     return (
       <TouchableOpacity
@@ -265,11 +322,11 @@ export default function DashboardScreen({ navigation }) {
         <View style={styles.rowInfo}>
           <Text style={styles.rowTitle} numberOfLines={1}>{person.name}</Text>
           <Text style={styles.rowSub} numberOfLines={1}>
-            {iOwe ? 'Ona borçlusun' : 'Sana borçlu'} · {groupText}
+            {relation} · {groupText}
           </Text>
         </View>
-        <Text style={[styles.rowAmount, iOwe ? styles.negative : styles.positive]}>
-          {formatMoney(Math.abs(person.amount), person.currency)}
+        <Text style={[styles.rowAmount, mutual ? styles.neutral : iOwe ? styles.negative : styles.positive]}>
+          {mutual ? 'Grup bazında' : formatMoney(Math.abs(person.amount), person.currency)}
         </Text>
       </TouchableOpacity>
     );
@@ -355,7 +412,13 @@ export default function DashboardScreen({ navigation }) {
         }
         showsVerticalScrollIndicator={false}
       >
-        <NetBalanceCard totals={summary?.totals} loading={loading && !summary} onPress={openBalances} />
+        <NetBalanceCard
+          totals={summary?.totals}
+          loading={loading && !summary}
+          error={summaryError}
+          onPress={openBalances}
+          onRetry={retryDashboard}
+        />
 
         {summary?.pendingToConfirm > 0 && (
           <TouchableOpacity style={styles.pendingBanner} activeOpacity={0.8} onPress={openBalances}>
@@ -386,6 +449,8 @@ export default function DashboardScreen({ navigation }) {
         <View style={styles.card}>
           {loading && !summary ? (
             <ActivityIndicator color={theme.accent} style={styles.cardLoader} />
+          ) : summaryError ? (
+            <LoadError message="Borç listesi yüklenemedi" onRetry={retryDashboard} />
           ) : people.length === 0 ? (
             <View style={styles.empty}>
               <Feather name="check-circle" size={22} color={theme.accent} />
@@ -405,6 +470,8 @@ export default function DashboardScreen({ navigation }) {
         <View style={styles.card}>
           {loading && groups.length === 0 ? (
             <ActivityIndicator color={theme.accent} style={styles.cardLoader} />
+          ) : groupsError ? (
+            <LoadError message="Gruplar yüklenemedi" onRetry={retryDashboard} />
           ) : groups.length === 0 ? (
             <View style={styles.empty}>
               <Feather name="users" size={22} color={theme.textSub} />
@@ -632,6 +699,20 @@ const styles = StyleSheet.create({
   },
   heroPillLabel: { color: theme.textOnDarkDim, fontSize: type.xs, fontWeight: weight.medium },
   heroPillValue: { color: theme.text, fontSize: type.base, fontWeight: weight.bold, marginTop: space.xxs },
+  heroError: { alignItems: 'flex-start', gap: space.xs, marginTop: space.md },
+  heroErrorTitle: { color: theme.text, fontSize: type.xl, fontWeight: weight.bold },
+  retryPill: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    alignItems: 'center',
+    gap: space.xs,
+    marginTop: space.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+    backgroundColor: theme.glass,
+  },
+  retryPillText: { color: theme.text, fontSize: type.md, fontWeight: weight.bold },
   heroOther: { color: theme.textOnDark, fontSize: type.sm, fontWeight: weight.medium, marginTop: space.sm },
 
   pendingBanner: {

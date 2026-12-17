@@ -1,4 +1,3 @@
-import React from 'react';
 import { AirplaneIcon as Airplane } from 'phosphor-react-native/src/icons/Airplane';
 import { ArrowDownIcon as ArrowDown } from 'phosphor-react-native/src/icons/ArrowDown';
 import { ArrowLeftIcon as ArrowLeft } from 'phosphor-react-native/src/icons/ArrowLeft';
@@ -186,6 +185,5 @@ export function PhosphorIcon({ name, size = 24, color = 'currentColor', weight, 
   return <Icon size={size} color={color} weight={resolvedWeight} {...props} />;
 }
 
-// Temporary aliases keep dynamic icon call sites simple while all rendering is Phosphor.
+// Ekranlar ikonları bu takma adla kullanır; tüm çizim Phosphor ile yapılır.
 export const Feather = PhosphorIcon;
-export const MaterialCommunityIcons = PhosphorIcon;

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   RefreshControl, ActivityIndicator, Alert
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,9 +18,10 @@ export default function TransferScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
+  // Ödeme kaydedip/onaylayıp sekmeye dönünce liste güncel olsun.
+  useFocusEffect(useCallback(() => {
     fetchTransfers();
-  }, []);
+  }, [user?.id]));
 
   const fetchTransfers = async () => {
     if (!user) {
@@ -29,13 +31,12 @@ export default function TransferScreen() {
 
     try {
       const data = await apiFetch(`/api/transfers/user/${user.id}`, {
-        errorMessage: 'Transferler yüklenemedi',
+        errorMessage: 'Ödemeler yüklenemedi',
       });
       setTransfers(Array.isArray(data) ? data : []);
     } catch (error) {
-      console.log('Transfer fetch error:', error);
-      setTransfers([]);
-      Alert.alert('Hata', error.message || 'Transferler yüklenemedi');
+            setTransfers([]);
+      Alert.alert('Hata', error.message || 'Ödemeler yüklenemedi');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -65,7 +66,7 @@ export default function TransferScreen() {
         </View>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
-          <Text style={styles.loadingText}>Transferler yükleniyor...</Text>
+          <Text style={styles.loadingText}>Ödemeler yükleniyor...</Text>
         </View>
       </View>
     );
@@ -92,8 +93,8 @@ export default function TransferScreen() {
         {transfers.length === 0 ? (
           <View style={styles.emptyState}>
             <Feather name="repeat" size={48} color={theme.textDim} />
-            <Text style={styles.emptyTitle}>Henüz transfer yok</Text>
-            <Text style={styles.emptySub}>Grup harcamalarını ödemeye başla</Text>
+            <Text style={styles.emptyTitle}>Henüz ödeme yok</Text>
+            <Text style={styles.emptySub}>Bir gruptaki borcunu ödediğinde burada görünür</Text>
           </View>
         ) : (
           transfers.map((transfer) => (

@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, TouchableOpacity,
   RefreshControl, ActivityIndicator, Alert, FlatList
 } from 'react-native';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../contexts/AuthContext';
@@ -15,9 +15,6 @@ import { getGroupIconOption as getGroupVisual } from '../constants/groupIcons';
 
 const TRANSACTION_BLUE = theme.palette.blue;
 const GroupIcon = ({ option, size = 18 }) => {
-  if (option.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={option.icon} size={size} color={option.color} />;
-  }
 
   return <Feather name={option.icon} size={size} color={option.color} />;
 };

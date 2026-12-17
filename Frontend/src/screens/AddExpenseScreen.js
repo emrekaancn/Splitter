@@ -4,7 +4,7 @@ import {
   StyleSheet, Alert, ScrollView, Modal, Pressable
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { Feather } from '../components/PhosphorIcon';
 import SpringPressable from '../components/SpringPressable';
 import { theme } from '../theme.js';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,17 +17,11 @@ import { CATEGORY_GROUPS, OTHER_OPTION, formatCategoryLabel, getCategoryGroup, o
 
 const CategoryGroupIcon = ({ group, size = 18, color }) => {
   const iconColor = color || group?.color || theme.accent;
-  if (group?.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={group.icon} size={size} color={iconColor} />;
-  }
 
   return <Feather name={group?.icon || 'circle'} size={size} color={iconColor} />;
 };
 
 const GroupTypeIcon = ({ option, size, color }) => {
-  if (option.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={option.icon} size={size} color={color} />;
-  }
 
   return <Feather name={option.icon} size={size} color={color} />;
 };

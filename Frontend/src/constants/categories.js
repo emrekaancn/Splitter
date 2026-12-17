@@ -90,8 +90,9 @@ export function getCategoryGroup(category) {
   if (!category) return null;
   const label = formatCategoryLabel(category);
 
+  // "Diğer" her grupta seçenek olduğundan tek başına bir gruba bağlanmaz (yoksa ilk gruba, Ulaşım'a düşer).
   const exact = CATEGORY_GROUPS.find(group =>
-    group.options.includes(label) || label.startsWith(`${group.title} - `));
+    (label !== OTHER_OPTION && group.options.includes(label)) || label.startsWith(`${group.title} - `));
   if (exact) return exact;
 
   const normalized = label.toLocaleLowerCase('tr-TR');

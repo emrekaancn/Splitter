@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Share, Switch, View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { Feather } from '../components/PhosphorIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { PASSWORD_RULE_TEXT, validatePassword } from '../utils/validation';
@@ -11,6 +11,7 @@ import { apiFetch } from '../api/client';
 import Avatar from '../components/Avatar';
 import { AVATAR_OPTIONS } from '../constants/avatars';
 import { formatMoney } from '../utils/money';
+import { formatCategoryLabel } from '../constants/categories';
 import { copyToClipboard } from '../utils/clipboard';
 import { formatIbanInput, normalizeIban } from '../utils/iban';
 
@@ -45,9 +46,6 @@ const BadgeIcon = ({ badge, size = 18 }) => {
   const iconName = badge.icon || 'award';
   const iconColor = badge.color || theme.accent;
 
-  if (badge.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={iconName} size={size} color={iconColor} />;
-  }
 
   return <Feather name={iconName} size={size} color={iconColor} />;
 };
@@ -74,7 +72,7 @@ export default function AccountScreen({ navigation }) {
 
   const displayName = user?.name || 'Kullanıcı';
   const username = user?.username ? `@${user.username}` : '@profil';
-  const email = user?.email || 'Email bilgisi yok';
+  const email = user?.email || 'E-posta bilgisi yok';
   const ibanDirty = normalizeIban(ibanInput) !== normalizeIban(savedIban);
   // Bu ayın toplamları para birimi bazında: [{ currency, total, count }] — birimler toplanmaz.
   const monthlyTotals = Array.isArray(profileStats?.monthlyTotals) ? profileStats.monthlyTotals : [];
@@ -82,7 +80,9 @@ export default function AccountScreen({ navigation }) {
   const monthlyTotalsLabel = monthlyTotals.length > 0
     ? monthlyTotals.map(item => formatMoney(item.total, item.currency)).join(' · ')
     : formatMoney(0);
-  const topCategoryName = profileStats?.topCategory?.name || 'Henüz yok';
+  const topCategoryName = profileStats?.topCategory?.name
+    ? formatCategoryLabel(profileStats.topCategory.name)
+    : 'Henüz yok';
   const activeGroupName = profileStats?.activeGroup?.name || 'Henüz yok';
   const totalExpenses = profileStats?.totalExpenses || 0;
   // Ruh hali harcama adedine göre (farklı birimlerdeki tutarlar karşılaştırılamaz).

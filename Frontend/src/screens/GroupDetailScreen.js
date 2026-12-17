@@ -5,7 +5,7 @@ import {
   Alert, ActivityIndicator, RefreshControl, Modal, ScrollView
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Feather, MaterialCommunityIcons } from '../components/PhosphorIcon';
+import { Feather } from '../components/PhosphorIcon';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiFetch } from '../api/client';
@@ -25,9 +25,6 @@ const BadgeIcon = ({ badge, size = 18 }) => {
   const iconName = badge.icon || 'award';
   const iconColor = badge.color || theme.accent;
 
-  if (badge.iconSet === 'MaterialCommunityIcons') {
-    return <MaterialCommunityIcons name={iconName} size={size} color={iconColor} />;
-  }
 
   return <Feather name={iconName} size={size} color={iconColor} />;
 };

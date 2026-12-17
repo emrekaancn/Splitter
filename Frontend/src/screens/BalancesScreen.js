@@ -41,6 +41,8 @@ export default function BalancesScreen({ navigation }) {
   const people = summary?.people || [];
   const debts = people.filter(person => person.amount < 0);
   const credits = people.filter(person => person.amount > 0);
+  // Net sıfır ama gruplarda karşılıklı borç: ödeme grup bazında yapıldığı için ayrıca listelenir.
+  const mutual = people.filter(person => person.amount === 0);
   const totals = summary?.totals || [];
   const groups = summary?.groups || [];
 
@@ -57,20 +59,25 @@ export default function BalancesScreen({ navigation }) {
 
   const renderPerson = (person) => {
     const iOwe = person.amount < 0;
+    const isMutual = person.amount === 0;
+    const personSub = isMutual
+      ? 'Net sıfır, ama her grupta ayrı ödenmeli'
+      : iOwe ? 'Ona ödeyeceksin' : 'Sana ödeyecek';
     return (
       <View key={`${person.userId}-${person.currency}`} style={styles.personCard}>
         <View style={styles.personHeader}>
           <Avatar avatarKey={person.avatarKey} size={42} />
           <View style={styles.personInfo}>
             <Text style={styles.personName} numberOfLines={1}>{person.name}</Text>
-            <Text style={styles.personSub}>{iOwe ? 'Ona ödeyeceksin' : 'Sana ödeyecek'}</Text>
+            <Text style={styles.personSub}>{personSub}</Text>
           </View>
-          <Text style={[styles.personAmount, iOwe ? styles.negative : styles.positive]}>
+          <Text style={[styles.personAmount, isMutual ? styles.neutral : iOwe ? styles.negative : styles.positive]}>
             {formatMoney(Math.abs(person.amount), person.currency)}
           </Text>
         </View>
 
-        {iOwe && person.iban && (
+        {/* Backend IBAN'ı yalnızca en az bir grupta ona borçluysan gönderir. */}
+        {person.amount <= 0 && person.iban && (
           <TouchableOpacity style={styles.ibanRow} activeOpacity={0.75} onPress={() => copyIban(person.iban)}>
             <Feather name="credit-card" size={14} color={theme.accent} />
             <Text style={styles.ibanText} numberOfLines={1} selectable>{person.iban}</Text>
@@ -85,13 +92,20 @@ export default function BalancesScreen({ navigation }) {
             activeOpacity={0.7}
             onPress={() => openGroupPayments(group.groupId)}
           >
-            <Text style={styles.breakdownName} numberOfLines={1}>{group.groupName}</Text>
+            <View style={styles.breakdownInfo}>
+              <Text style={styles.breakdownName} numberOfLines={1}>{group.groupName}</Text>
+              <Text style={styles.breakdownDirection}>
+                {group.amount < 0 ? 'Sen ödeyeceksin' : 'O ödeyecek'}
+              </Text>
+            </View>
             {group.pendingAmount > 0 && (
               <Text style={styles.breakdownPending}>
                 {formatMoney(group.pendingAmount, person.currency)} onayda
               </Text>
             )}
-            <Text style={styles.breakdownAmount}>{formatMoney(Math.abs(group.amount), person.currency)}</Text>
+            <Text style={[styles.breakdownAmount, group.amount < 0 ? styles.negative : styles.positive]}>
+              {formatMoney(Math.abs(group.amount), person.currency)}
+            </Text>
             <Feather name="chevron-right" size={14} color={theme.textSub} />
           </TouchableOpacity>
         ))}
@@ -154,6 +168,13 @@ export default function BalancesScreen({ navigation }) {
             {credits.length === 0
               ? <Text style={styles.emptyText}>Kimsenin sana borcu yok.</Text>
               : credits.map(renderPerson)}
+
+            {mutual.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>Karşılıklı borçlar</Text>
+                {mutual.map(renderPerson)}
+              </>
+            )}
 
             {groups.length > 0 && (
               <>
@@ -274,7 +295,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: theme.border,
   },
-  breakdownName: { flex: 1, color: theme.textSub, fontSize: theme.type.md, fontWeight: theme.weight.medium },
+  breakdownInfo: { flex: 1, minWidth: 0 },
+  breakdownDirection: { color: theme.textDim, fontSize: theme.type.xs, fontWeight: theme.weight.medium, marginTop: 2 },
+  breakdownName: { color: theme.textSub, fontSize: theme.type.md, fontWeight: theme.weight.medium },
   breakdownPending: { color: theme.amber, fontSize: theme.type.xs, fontWeight: theme.weight.bold },
   breakdownAmount: { color: theme.text, fontSize: theme.type.md, fontWeight: theme.weight.bold },
   groupRow: {

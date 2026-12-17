@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiFetch, setAuthToken, setUnauthorizedHandler } from '../api/client';
+import { normalizeEmail } from '../utils/validation';
 
 const AuthContext = createContext();
 
@@ -149,10 +150,6 @@ export const AuthProvider = ({ children }) => {
 };
 
 export default AuthContext;
-
-function normalizeEmail(email) {
-  return (email ?? '').trim().toLowerCase();
-}
 
 function withTimeout(promise, timeoutMs) {
   return Promise.race([

@@ -7,7 +7,7 @@ const { palette } = theme;
 export const GROUP_ICON_PREFIX = 'group-icon:';
 
 export const GROUP_ICON_OPTIONS = [
-  { key: 'travel', label: 'Seyahat', icon: 'airplane', iconSet: 'MaterialCommunityIcons', color: palette.sky },
+  { key: 'travel', label: 'Seyahat', icon: 'airplane', color: palette.sky },
   { key: 'home', label: 'Ev', icon: 'home', color: palette.amber },
   { key: 'work', label: 'İş', icon: 'briefcase', color: palette.periwinkle },
   { key: 'friends', label: 'Arkadaş', icon: 'users', color: palette.green400 },
